@@ -50,7 +50,8 @@ after Samsung Health synced it. That is enough for a history, but not for a live
 
 ## Get started
 
-1. **Build** (see [below](#build)), then start the server:
+1. **[Download](https://github.com/befaci03/open-hrmonitor/releases)** it for your system, unpack it and start
+   `hrmonitor` ([more about that](docs/SERVER.md#get-it)). Or [build it](#build), and then start the server:
 
 ```sh
 build/dist/hrmonitor

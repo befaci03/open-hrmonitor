@@ -13,7 +13,8 @@ You do not need this app for a Galaxy Watch. Those have [their own](../wear/READ
 
 ## Install
 
-Copy `open-hrmonitor-phone.apk` from `build/dist` to your phone, open it and allow the installation. Or,
+Copy `open-hrmonitor-phone.apk` from the [downloads](https://github.com/befaci03/open-hrmonitor/releases) or from
+`build/dist` to your phone, open it and allow the installation. Or,
 with USB debugging on:
 
 ```sh

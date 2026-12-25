@@ -49,6 +49,26 @@ cd gallery-srv && bun install && bun test            # gallery server
 
 The tests in `crates/server/tests` start a real server and talk to it like a watch or a browser would.
 
+## Release a version
+
+1. Change `version` in `Cargo.toml` and run `cargo check`, which updates `Cargo.lock`. Commit both.
+2. Tag that commit with the same number and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. GitHub builds everything and leaves a draft under **Releases**. Look at it and publish it.
+
+To only try the build, start **Release** by hand under **Actions**.
+
+The apps are left out unless the repository has a key to sign them, as secrets under **Settings**,
+**Secrets and variables**, **Actions**:
+
+| Secret | |
+| --- | --- |
+| `HRM_KEYSTORE_BASE64` | The keystore, from `base64 -w0 <file>` |
+| `HRM_KEYSTORE_PASSWORD`, `HRM_KEY_ALIAS` | As below |
+| `HRM_KEY_PASSWORD` | Only if it is another one |
+
+Make a keystore with `keytool -genkeypair -v -keystore hrmonitor.jks -alias hrmonitor -keyalg RSA -keysize 4096
+-validity 10000`, and **keep a copy somewhere safe**. Without it, nobody can update the apps they have.
+
 ## Build options
 
 | `-D…` | |

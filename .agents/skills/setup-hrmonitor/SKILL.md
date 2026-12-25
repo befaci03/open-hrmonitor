@@ -1,6 +1,6 @@
 ---
 name: setup-hrmonitor
-description: Walks a person through setting up Open HR Monitor from this repository, from building the server to a heart rate on their stream. Connects a Galaxy Watch or other Wear OS watch, an older Tizen watch, a Galaxy Fit, a Bluetooth chest strap or a simulated watch, then OBS, Streamlabs, OpenDeck or a Stream Deck. Use when someone wants to install, set up, connect, pair, update or repair any of these, or asks why no heart rate shows up.
+description: Walks a person through setting up Open HR Monitor from this repository, from getting the server to a heart rate on their stream. Connects a Galaxy Watch or other Wear OS watch, an older Tizen watch, a Galaxy Fit, a Bluetooth chest strap or a simulated watch, then OBS, Streamlabs, OpenDeck or a Stream Deck. Use when someone wants to install, set up, connect, pair, update or repair any of these, or asks why no heart rate shows up.
 license: MIT
 compatibility: Needs a shell on the person's own computer, on the same network as the watch or phone.
 ---
@@ -77,7 +77,13 @@ Not sure between Wear OS and Tizen? A Galaxy Watch with a number of 4 or higher 
 **Say it before you start** when the answer will disappoint: a Galaxy Fit never gets live, so it is no
 good for a stream overlay. Do not let them find out after an hour.
 
-## 3. Build
+## 3. Get the programs
+
+Look at the [releases](https://github.com/befaci03/open-hrmonitor/releases) first. If there is one with what they
+need, use it: no compiler, no waiting. "Get it" in `docs/SERVER.md` says which file is for what. Put the
+unpacked folder somewhere it can stay, not into the downloads.
+
+Otherwise build it.
 
 Follow "Build" in `README.md`. Only build what they need: `--preset desktop` for the server, simulator and
 plugin, `--preset default` if they also need an Android or Tizen app.

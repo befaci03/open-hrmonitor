@@ -9,8 +9,9 @@ Shows your heart rate on the keys and dials of a Stream Deck, with
 
 ## Install
 
-[Build the project](../../README.md#build), then in OpenDeck open **Plugins**, choose **Install from file**
-and pick `build/dist/open-hrmonitor.streamDeckPlugin`. Do the same to update it.
+[Download](https://github.com/befaci03/open-hrmonitor/releases) `open-hrmonitor.streamDeckPlugin` or
+[build the project](../../README.md#build), then in OpenDeck open **Plugins**, choose **Install from file**
+and pick that file. After a build it is in `build/dist`. Do the same to update it.
 
 You can also unpack that file, which is a zip archive, into the plugin folder and restart OpenDeck. On
 Linux the folder is `~/.config/opendeck/plugins`.

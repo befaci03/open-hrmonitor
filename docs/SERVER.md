@@ -2,6 +2,7 @@
 
 `hrmonitor` is a single file without dependencies. Copy it anywhere and start it.
 
+- [Get it](#get-it)
 - [Options](#options)
 - [Start it automatically](#start-it-automatically)
 - [Backups](#backups)
@@ -9,6 +10,33 @@
 - [Lost password](#lost-password)
 - [Using it away from home](#using-it-away-from-home)
 - [Uninstall](#uninstall)
+
+## Get it
+
+Every version on the [releases page](https://github.com/befaci03/open-hrmonitor/releases) has these files:
+
+| File | For |
+| --- | --- |
+| `open-hrmonitor-windows-x64.zip` | Windows 10 and newer |
+| `open-hrmonitor-macos-arm64.tar.gz`, `-macos-x64.tar.gz` | Macs with Apple chips, and with Intel chips |
+| `open-hrmonitor-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | Linux with glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12 or a Raspberry Pi with a 64-bit system |
+| `open-hrmonitor.streamDeckPlugin` | OpenDeck and Stream Deck, on all of these |
+| `open-hrmonitor-watch.apk`, `open-hrmonitor-phone.apk` | Wear OS watches and Android phones |
+| `open-hrmonitor-tizen.zip` | Older Galaxy watches. You have to [sign it yourself](../tizen/README.md). |
+
+Unpack the one for your computer and start `hrmonitor` in a terminal. `hrm-simulator` next to it stands in for a
+watch.
+
+The programs are not signed with a paid certificate, so your system may warn you the first time:
+
+- **Windows**: choose **More info**, then **Run anyway**.
+- **macOS**: run `xattr -d com.apple.quarantine hrmonitor hrm-simulator` in the unpacked folder.
+
+To check that a file really was built from this repository, run
+`gh attestation verify <file> --repo befaci03/open-hrmonitor` with the [GitHub CLI](https://cli.github.com).
+`SHA256SUMS` has the checksums.
+
+If something is missing there, [build it yourself](../README.md#build).
 
 ## Addresses
 
@@ -46,7 +74,7 @@ Everything is kept in one file, `hrmonitor.db`. Unless you choose another folder
 
 ### Linux with systemd
 
-Install the server to `~/.local/bin`:
+Copy the server to `~/.local/bin`, or let CMake do it if you built it:
 
 ```sh
 cmake --install build --prefix ~/.local
@@ -122,6 +150,9 @@ If you use `--data-dir`, give it to `backup`, `restore` and `reset-account` as w
 An older version refuses a database that a newer one has changed. To go back, restore the backup.
 
 Update the apps and the plugin by installing them again over the old ones. They stay paired.
+
+The Android apps from the releases page are signed with another key than those you build yourself. To switch from
+one to the other, remove the app first and pair it again.
 
 ## Lost password
 

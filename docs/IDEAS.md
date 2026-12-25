@@ -2,12 +2,6 @@
 
 Not promises, just what could come next. Pick one, or open an issue with your own.
 
-## Worth doing first
-
-| Idea | Why | Effort |
-| --- | --- | --- |
-| **Ready-made downloads** for each version | Nobody should need a compiler to see their heart rate | Medium |
-
 ## For streams
 
 - **Session recap**: after the stream, a picture with the chart, the peak and the time in each zone, ready

@@ -11,7 +11,8 @@ once.
 
 ## What you need
 
-- The app, `open-hrmonitor-watch.apk`. [Building the project](../../README.md#build) puts it in
+- The app, `open-hrmonitor-watch.apk`, from the
+  [downloads](https://github.com/befaci03/open-hrmonitor/releases). [Building the project](../../README.md#build) puts it in
   `build/dist`.
 - `adb` on your computer. It is part of the
   [Android platform tools](https://developer.android.com/tools/releases/platform-tools), and of the
