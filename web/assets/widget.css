@@ -31,8 +31,41 @@
   opacity: 0;
 }
 
-.element-shadow {
-  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 60%));
+.element {
+  transition: opacity 0.35s;
+}
+
+.element.is-away {
+  pointer-events: none;
+}
+
+.rolling {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: pre;
+}
+
+.rolling-center {
+  justify-content: center;
+}
+
+.rolling-right {
+  justify-content: flex-end;
+}
+
+/* One digit is visible at a time. A bit of air keeps outlines from being cut off. */
+.wheel {
+  height: 1em;
+  margin: -0.06em;
+  padding: 0.06em;
+  box-sizing: content-box;
+  overflow: hidden;
+}
+
+.wheel > span {
+  display: block;
+  transition: margin-top 0.6s cubic-bezier(0.3, 1.2, 0.5, 1);
 }
 
 .widget.is-animated.alert-low .element-text,

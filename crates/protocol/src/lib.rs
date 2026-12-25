@@ -1,11 +1,13 @@
 //! Wire format of the three WebSocket endpoints. See `docs/PROTOCOL.md`.
 
 mod animation;
+mod paint;
 mod widget;
 
 use serde::{Deserialize, Serialize};
 
 pub use animation::*;
+pub use paint::*;
 pub use widget::*;
 
 /// Port the server listens on unless told otherwise.
@@ -177,7 +179,7 @@ pub struct RecentPoint {
 }
 
 /// A reading that is ready to be displayed.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub bpm: u16,
     /// Effort zone, 1 (easiest) to 5 (hardest).

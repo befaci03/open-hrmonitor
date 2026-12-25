@@ -1,4 +1,4 @@
-// Widgets as files, to move them to another server or share them. Uploaded pictures come along.
+// Widgets as files, to move them to another server or share them. Uploaded pictures and sounds come along.
 import { api } from "./api.js";
 import { confirmAction, h } from "./dom.js";
 import { uploadPicture } from "./pictures.js";
@@ -16,6 +16,12 @@ function toDataUrl(blob) {
     reader.onerror = () => reject(new Error("A picture could not be read."));
     reader.readAsDataURL(blob);
   });
+}
+
+/** Uploads are told apart by what their file says. The server looks at the content again. */
+async function upload(url) {
+  const blob = fromDataUrl(url);
+  return url.startsWith("data:audio/") ? (await api.upload("POST", "/sounds", blob)).url : uploadPicture(blob);
 }
 
 function fromDataUrl(url) {
@@ -61,7 +67,7 @@ export async function importWidget(file) {
   const moved = {};
   for (const path of picturesOf(content.config)) {
     const data = content.pictures?.[path];
-    moved[path] = typeof data === "string" ? await uploadPicture(fromDataUrl(data)) : "";
+    moved[path] = typeof data === "string" ? await upload(data) : "";
   }
   const config = JSON.parse(JSON.stringify(content.config).replace(PICTURE, (path) => moved[path]));
   const name = String(content.name ?? "").slice(0, 64).trim() || "Imported widget";

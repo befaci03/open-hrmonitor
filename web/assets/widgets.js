@@ -1,8 +1,12 @@
 import { api } from "./api.js";
 import { CanvasEditor } from "./canvas-editor.js";
 import { confirmAction, debounce, field, guarded, h, isLocalPage, segmented, select, toast } from "./dom.js";
+import { controls, more } from "./controls.js";
 import { motionFields } from "./motion-fields.js";
+import { backgroundFields, gradientFields } from "./paint-fields.js";
 import { pictureFields } from "./pictures.js";
+import { soundFields } from "./sound-fields.js";
+import { SoundBoard } from "./sounds.js";
 import { WidgetView, zoneOf } from "./widget-view.js";
 import { exportWidget, importWidget } from "./widget-file.js";
 
@@ -19,7 +23,17 @@ const STYLES = [
   ["ring", "Ring gauge"],
   ["zones", "Effort zones"],
   ["stats", "Low, average, high"],
+  ["speedo", "Speedometer"],
+  ["filling", "Heart that fills up"],
+  ["counter", "Rolling digits"],
+  ["monitor", "Hospital monitor"],
+  ["ripple", "Ripples"],
+  ["lamps", "Row of lamps"],
+  ["hearts", "Floating hearts"],
+  ["card", "Card"],
 ];
+/** Looks with a heart that can be replaced and animated. */
+const WITH_HEART = ["pulse", "stats", "filling", "card"];
 
 const hookOf = (widget) => `${location.origin}/hook/${widget.hook_token}/`;
 const linkOf = (widget) => `${location.origin}/w/${widget.token}`;
@@ -110,7 +124,7 @@ function copyButton(text) {
 
 /** Made-up readings around a chosen heart rate, so previews look alive without a watch. */
 function sampleReading(bpm, zones) {
-  return { bpm, percent: Math.round((bpm / zones.max_hr) * 100), zone: zoneOf(bpm, zones), alert: null, age_ms: 0, min: Math.max(25, bpm - 41), avg: Math.max(25, bpm - 14), max: bpm + 23 };
+  return { bpm, percent: Math.round((bpm / zones.max_hr) * 100), zone: zoneOf(bpm, zones), alert: null, age_ms: 0, hrv: 42, battery: 80, min: Math.max(25, bpm - 41), avg: Math.max(25, bpm - 14), max: bpm + 23 };
 }
 
 function feedSample(view, bpm, zones) {
@@ -132,9 +146,18 @@ function editor(main, context, widget, signal) {
 
   const stage = h("div", { class: "stage-view" });
   const codeProblem = h("p", { class: "problem", role: "alert" });
-  const view = new WidgetView(stage, { onCodeError: (message) => {
-    codeProblem.textContent = `Your code reported: ${message}`;
-  } });
+  const board = new SoundBoard();
+  let hearing = false;
+  const view = new WidgetView(stage, {
+    onCodeError: (message) => {
+      codeProblem.textContent = `Your code reported: ${message}`;
+    },
+    onMoment: (cue, name) => {
+      if (!hearing) return;
+      const reading = useLive ? context.currentReading() : sampleReading(previewBpm, context.settings.zones);
+      board.cue(cue, { bpm: reading?.bpm, percent: reading?.percent, name });
+    },
+  });
   let previewBpm = 128;
   let useLive = false;
 
@@ -150,6 +173,13 @@ function editor(main, context, widget, signal) {
     useLive = live.checked;
     slider.disabled = useLive;
     feed();
+  });
+
+  const hear = h("input", { type: "checkbox" });
+  hear.addEventListener("change", () => {
+    hearing = hear.checked;
+    board.setSounds(config.sounds);
+    if (hearing) board.unlock();
   });
 
   function feed() {
@@ -243,7 +273,10 @@ function editor(main, context, widget, signal) {
   const frame = h("div", { class: "stage backdrop-dark" }, stage);
   const size = h("p", { class: "hint" });
 
-  const backdrop = segmented("Backdrop", [["dark", "Dark"], ["light", "Light"], ["checks", "Transparent"]], "dark", (picked) => {
+  const bar = h("div", { class: "editor-bar" });
+  // Only for looking. What gets saved is the background in the panel, and calling both a background
+  // made people think that this one was theirs to keep.
+  const backdrop = segmented("Preview in front of", [["dark", "Dark"], ["light", "Bright"], ["checks", "Nothing"]], "dark", (picked) => {
     frame.className = `stage backdrop-${picked}`;
   });
 
@@ -251,14 +284,16 @@ function editor(main, context, widget, signal) {
     config.mode = mode;
     canvasEditor?.destroy();
     canvasEditor = null;
+    dropThumbs();
     panel.replaceChildren();
     layers.replaceChildren();
     main.classList.toggle("is-custom", mode === "custom");
     main.classList.toggle("is-code", mode === "code");
     codeProblem.textContent = "";
+    view.setGhosts(mode === "custom");
     if (mode === "preset") presetPanel();
     else if (mode === "custom") {
-      canvasEditor = new CanvasEditor({ frame, panel, layers, layout: config.layout, onChange: layoutChanged, onTry });
+      canvasEditor = new CanvasEditor({ frame, panel, layers, bar, layout: config.layout, onChange: layoutChanged, onTry });
     } else codePanel();
     changed();
   }
@@ -290,11 +325,33 @@ function editor(main, context, widget, signal) {
   }
   const sizeFields = (target, automatic) => h("div", { class: "pair-fields" }, field("Width", side(target, "width", automatic)), field("Height", side(target, "height", automatic)));
 
-  const color = (target, key) => bind(target, key, h("input", { type: "color" }));
   const toggle = (target, key) => bind(target, key, h("input", { type: "checkbox" }));
+
+  // Little pictures of all looks in the colors that are set right now.
+  let thumbs = [];
+  function dropThumbs() {
+    for (const [, thumb] of thumbs) thumb.destroy();
+    thumbs = [];
+  }
+  const drawThumbs = debounce(() => {
+    for (const [style, thumb] of thumbs) {
+      const preset = { ...config.preset, style, width: 0, height: 0 };
+      api.post("/widgets/preview", { ...config, mode: "preset", preset }).then((answer) => {
+        if (!thumbs.some(([, other]) => other === thumb)) return;
+        thumb.setWidget({ ...answer, animate: false, stale_after_s: 86_400 });
+        feedSample(thumb, 128, context.settings.zones);
+      }).catch(() => {}); // The large preview already says what is wrong.
+    }
+  }, 500);
 
   function presetPanel() {
     const { preset } = config;
+    const write = (changes) => {
+      Object.assign(preset, changes);
+      changed();
+      drawThumbs();
+    };
+    const make = controls({ read: () => preset, write });
     const styles = h("div", { class: "style-picker", role: "group", "aria-label": "Look" });
     const heartFields = h(
       "div",
@@ -309,30 +366,43 @@ function editor(main, context, widget, signal) {
       } }),
     );
     const paint = () => {
-      heartFields.hidden = !["pulse", "stats"].includes(preset.style);
+      heartFields.hidden = !WITH_HEART.includes(preset.style);
       for (const button of styles.children) button.setAttribute("aria-pressed", String(button.dataset.value === preset.style));
     };
     for (const [key, label] of STYLES) {
+      const thumb = h("span", { class: "style-thumb backdrop-dark", "aria-hidden": "true" });
       styles.append(h("button", { type: "button", dataset: { value: key }, onclick: () => {
         preset.style = key;
         paint();
         changed();
-      } }, label));
+      } }, thumb, label));
+      thumbs.push([key, new WidgetView(thumb)]);
     }
     paint();
+    drawThumbs();
 
     panel.append(
       h("h2", {}, "Look"),
       styles,
       sizeFields(preset, true),
       heartFields,
-      field("Label", bind(preset, "label", h("input", { maxLength: 32 })), "Leave empty to hide it."),
-      field("Text color", color(preset, "text_color")),
-      field("Accent color", color(preset, "accent_color")),
-      field("Accent follows the effort zone", toggle(preset, "zone_colors")),
-      field("Background color", color(preset, "background_color")),
-      field("Background opacity", bind(preset, "background_opacity", h("input", { type: "range", min: 0, max: 100 }))),
-      field("Shadow", toggle(preset, "shadow"), "Keeps the text readable over bright scenes."),
+      make.text("Label", "label", { maxLength: 32, hint: "Leave empty to hide it." }),
+      make.color("Text color", "text_color"),
+      gradientFields({
+        gradient: preset.gradient,
+        onChange: (gradient) => write({ gradient }),
+        plain: () => make.color("Accent color", "accent_color"),
+      }),
+      make.toggle("Accent follows the effort zone", "zone_colors"),
+      make.toggle("Shadow", "shadow", "Keeps the text readable over bright scenes."),
+      more("Letters", "letters",
+        make.text("Font", "font", { maxLength: 64, pattern: "[\\p{L}\\p{N} _\\-]*", hint: "Archivo is built in. Other fonts must be installed on the computer that runs OBS." }),
+        make.slider("Weight of the number", "weight", { min: 100, max: 900, step: 10, unit: "" }),
+        make.slider("Width of the number", "stretch", { min: 62, max: 125 }),
+        make.slider("Outline", "outline", { max: 30 }),
+        make.color("Outline color", "outline_color")),
+      h("h2", {}, "Background"),
+      backgroundFields({ background: preset.background, onChange: (background) => write({ background }) }),
       h("button", {
         type: "button",
         class: "button",
@@ -394,7 +464,7 @@ function editor(main, context, widget, signal) {
         {},
         h("summary", {}, "What your code can use"),
         h("dl", { class: "reference" }, [
-          ['data-hrm="bpm"', "Fills the element with a value. Also: min, avg, max, zone, zone_name, percent."],
+          ['data-hrm="bpm"', "Fills the element with a value. Also: min, avg, max, zone, zone_name, percent, hrv, battery."],
           ["var(--beat)", "Duration of one heartbeat, for animations. Also: --bpm and --zone-color."],
           [".zone-1 to .zone-5", "Classes on the body. Also: .offline, .alert-low and .alert-high."],
           ["hrm.onReading(fn)", "Calls your function with each reading."],
@@ -456,7 +526,21 @@ function editor(main, context, widget, signal) {
     })();
   }
 
+  const sounds = soundFields({ sounds: config.sounds, onChange: (list) => {
+    config.sounds = list;
+    board.setSounds(list);
+    markDirty();
+  } });
+  const palette = h("datalist", { id: "palette" });
+  /** Color pickers offer the colors that are already part of the design. */
+  function updatePalette() {
+    const used = [...new Set(JSON.stringify([config.layout, config.preset]).match(/#[0-9a-f]{6}/gi) ?? [])];
+    palette.replaceChildren(...[...used, ...context.settings.zones.colors].slice(0, 24).map((value) => h("option", { value })));
+  }
+  panel.addEventListener("change", updatePalette);
+
   main.append(
+    palette,
     h("div", { class: "page-head" }, h("a", { class: "back", href: "#/widgets", "aria-label": "Back to all widgets" }, "‹"), name, saveButton),
     modes,
     h(
@@ -466,13 +550,15 @@ function editor(main, context, widget, signal) {
       h(
         "div",
         { class: "stage-column" },
+        bar,
         h("div", { class: "stage-room" }, frame),
         h(
           "div",
           { class: "stage-controls" },
-          backdrop,
+          h("div", { class: "sample" }, h("span", { title: "Only for this preview. Set the real background in the panel." }, "Preview on"), backdrop),
           h("label", { class: "sample" }, "Try it at", slider, sliderValue),
           h("label", { class: "check" }, live, "Use live readings"),
+          h("label", { class: "check" }, hear, "Hear the sounds"),
         ),
         size,
       ),
@@ -508,10 +594,19 @@ function editor(main, context, widget, signal) {
         field("Show readings from", device),
         field("Animate", toggle(config, "animate")),
         field("Hide when offline", toggle(config, "hide_when_offline"), "When off, dashes are shown instead."),
+        controls({ read: () => config, write: (changes) => {
+          Object.assign(config, changes);
+          markDirty();
+        } }).number("Hold back by (seconds)", "delay_ms", { min: 0, max: 120, scale: 1000, hint: "Keeps the widget in step with a camera or game that reaches OBS late." }),
         field("Offline after (seconds)", bind(config, "stale_after_s", h("input", { type: "number", min: 5, max: 86_400 })), "Raise this for a Galaxy Fit, for example to 3600: its readings arrive late."),
+        h("h2", {}, "Sounds"),
+        h("p", { class: "hint" }, "Your viewers hear them too, as long as the browser source is not muted in OBS."),
+        sounds,
       ),
     ),
   );
+
+  updatePalette();
 
   const untouchedLayout = structuredClone(widget.config.layout);
   if (widget.config.mode === "custom") untouchedLayout.width = -1; // Anything saved from there counts as work.
@@ -530,7 +625,10 @@ function editor(main, context, widget, signal) {
   return () => {
     clearInterval(clock);
     canvasEditor?.destroy();
+    dropThumbs();
     view.destroy();
+    board.close();
+    sounds.close();
     if (isDirty()) toast("Unsaved widget changes were dropped.");
   };
 }

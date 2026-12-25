@@ -84,7 +84,7 @@ pub fn face(settings: &HeartRateSettings, shown: Shown) -> Layout {
             },
         ],
     };
-    Layout { width: KEY as u16, height: KEY as u16, elements }
+    Layout { width: KEY as u16, height: KEY as u16, elements, ..Default::default() }
 }
 
 /// A key with only a message on it.
@@ -107,7 +107,7 @@ pub fn message(text: &str, color: &str) -> Layout {
             ..Default::default()
         })
         .collect();
-    Layout { width: KEY as u16, height: KEY as u16, elements }
+    Layout { width: KEY as u16, height: KEY as u16, elements, ..Default::default() }
 }
 
 pub fn background(settings: &HeartRateSettings, zones: &Zones, reading: Option<&Reading>) -> String {

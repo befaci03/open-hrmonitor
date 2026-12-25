@@ -13,3 +13,16 @@ body,
   max-width: 40ch;
   font: 500 18px/1.4 Archivo, sans-serif;
 }
+
+.sound-hint {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  color: #ffffff;
+  background: #cf1f3c;
+  font: 600 15px Archivo, sans-serif;
+  cursor: pointer;
+}

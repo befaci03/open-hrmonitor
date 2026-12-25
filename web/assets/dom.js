@@ -73,6 +73,8 @@ const toasts = h("div", { class: "toasts", role: "status" });
 
 export function toast(message, kind = "info") {
   if (!toasts.isConnected) document.body.append(toasts);
+  // Saying the same thing twice, or more than fits, only gets in the way.
+  for (const old of [...toasts.children].filter((other, index, all) => other.textContent === message || index < all.length - 2)) old.remove();
   const note = h("p", { class: `toast toast-${kind}` }, message);
   toasts.append(note);
   setTimeout(() => note.remove(), kind === "error" ? 7000 : 3500);

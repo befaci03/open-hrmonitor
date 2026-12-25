@@ -5,6 +5,7 @@ mod faces;
 mod feed;
 mod link;
 mod motion;
+mod paint;
 mod render;
 mod settings;
 

@@ -37,6 +37,10 @@ pub struct State {
     pub points: VecDeque<Point>,
     /// When other apps last triggered each event.
     pub events: HashMap<String, Instant>,
+    /// When readings started, the number changed and the zone changed.
+    pub started: Option<Instant>,
+    pub changed: Option<Instant>,
+    pub moved_on: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -152,6 +156,17 @@ impl State {
                 }
                 while self.points.front().is_some_and(|point| point.at.elapsed() > KEEP) {
                     self.points.pop_front();
+                }
+                match self.reading.as_ref().map(|before| &before.reading) {
+                    None => (self.started, self.moved_on) = (Some(now), None),
+                    Some(before) => {
+                        if before.bpm != reading.bpm {
+                            self.changed = Some(now);
+                        }
+                        if before.zone != reading.zone {
+                            self.moved_on = Some(now);
+                        }
+                    }
                 }
                 self.reading = Some(TimedReading { taken, reading });
             }

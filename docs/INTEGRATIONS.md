@@ -25,8 +25,10 @@ address of the server.
 | `<widget link>/bpm.json` | Everything, or `{"bpm": null}` when offline |
 
 ```json
-{ "device_id": 1, "bpm": 128, "min": 71, "avg": 104, "max": 143, "zone": 2, "alert": null, "age_ms": 420 }
+{ "device_id": 1, "bpm": 128, "min": 71, "avg": 104, "max": 143, "zone": 2, "alert": null, "age_ms": 420, "hrv": 42, "battery": 80 }
 ```
+
+`hrv` and `battery` are `null` when your device does not send them.
 
 Asking once per second is fine. For anything faster, listen to the
 [WebSocket](PROTOCOL.md#widgets-wswidget) instead.

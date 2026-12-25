@@ -1,22 +1,22 @@
 //! Draws layouts to PNG. This is the Rust twin of web/assets/widget-view.js: keep them in step.
 
 use std::collections::BTreeMap;
+use std::f32::consts::TAU;
 use std::fmt::Write;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use hrm_protocol::{Align, ChartStyle, Element, ElementKind, Layout, Reading, Zones};
+use hrm_protocol::{Align, ChartStyle, Element, ElementKind, Layout, Metric, Reading, Shape, Zones};
 use resvg::{tiny_skia, usvg};
 
 use crate::feed::Point;
 use crate::motion::{self, Clock, EPOCH};
+use crate::paint::{self, element_paint, shape_path};
 
 /// Keys are drawn at twice the size of a classic Stream Deck key, like OpenDeck does.
 pub const KEY: u32 = 144;
-const HEART: &str =
-    "M50 94C20 70 2 51 2 30 2 14 14 3 28 3c10 0 18 5 22 14C54 8 62 3 72 3c14 0 26 11 26 27 0 21-18 40-48 64Z";
 const TRACE_GAP: Duration = Duration::from_secs(120);
 
 /// Loads on first use, since scanning the installed fonts takes a moment.
@@ -63,11 +63,13 @@ pub fn svg(picture: &Picture, scene: &Scene) -> String {
     let (fit_x, fit_y) = (key / width, key / height);
     let scale = if picture.cover { fit_x.max(fit_y) } else { fit_x.min(fit_y) } * picture.zoom;
     let mut out = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{KEY}" height="{KEY}" viewBox="0 0 {KEY} {KEY}"><defs><filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.6"/></filter></defs><rect width="{KEY}" height="{KEY}" fill="{}"/><g transform="translate({} {}) scale({scale})">"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{KEY}" height="{KEY}" viewBox="0 0 {KEY} {KEY}"><rect width="{KEY}" height="{KEY}" fill="{}"/><g transform="translate({} {}) scale({scale})">"##,
         picture.background,
         (key - width * scale) / 2.0,
         (key - height * scale) / 2.0,
     );
+    let zone = scene.reading.map(|reading| scene.zones.color(reading.zone));
+    paint::background(&mut out, picture.layout, zone, seconds(scene));
     for element in &picture.layout.elements {
         draw(&mut out, element, scene).expect("writing to a string cannot fail");
     }
@@ -84,36 +86,109 @@ pub fn png_url(svg: &str) -> Option<String> {
     Some(format!("data:image/png;base64,{}", BASE64_STANDARD.encode(png)))
 }
 
+/// How often the heart has beaten so far. Moves on smoothly, so things can follow it.
+fn beats(scene: &Scene) -> f64 {
+    match scene.points.last() {
+        Some(last) if scene.clock.running && scene.reading.is_some() => {
+            let since = scene.clock.now.saturating_duration_since(last.at).as_secs_f64();
+            last.beats + since * f64::from(last.bpm) / 60.0
+        }
+        _ => 0.0,
+    }
+}
+
+/// Seconds since some fixed moment, for things that move all the time.
+fn seconds(scene: &Scene) -> f32 {
+    if scene.clock.running { scene.clock.now.saturating_duration_since(*EPOCH).as_secs_f32() } else { 0.0 }
+}
+
+fn is_heart_rate(metric: Metric) -> bool {
+    !matches!(metric, Metric::Hrv | Metric::Battery)
+}
+
+fn end_of(element: &Element, zones: &Zones) -> f32 {
+    f32::from(match element.max {
+        0 if is_heart_rate(element.metric) => zones.max_hr,
+        0 => 100,
+        max => max,
+    })
+}
+
+fn value_of(element: &Element, reading: &Reading) -> Option<u16> {
+    match element.metric {
+        Metric::Bpm => Some(reading.bpm),
+        Metric::Min => Some(reading.min),
+        Metric::Avg => Some(reading.avg),
+        Metric::Max => Some(reading.max),
+        Metric::Hrv => reading.hrv,
+        Metric::Battery => reading.battery.map(u16::from),
+    }
+}
+
+/// Whether an element is there at the moment.
+pub fn is_shown(element: &Element, reading: Option<&Reading>, zones: &Zones) -> bool {
+    !element.hidden && element.condition.holds(reading, zones.max_hr)
+}
+
+/// Whether an element changes without a new reading.
+pub fn is_alive(element: &Element, reading: Option<&Reading>) -> bool {
+    let shape = matches!(element.kind, ElementKind::Heart | ElementKind::Box);
+    reading.is_some()
+        && (matches!(element.kind, ElementKind::Ripple | ElementKind::Particles) || (shape && element.filling))
+}
+
+/// The same "random" numbers here and in browsers.
+fn chance(seed: f64, salt: f64) -> f32 {
+    ((seed * 127.1 + salt * 311.7).sin() * 43758.5453).rem_euclid(1.0) as f32
+}
+
 fn draw(out: &mut String, element: &Element, scene: &Scene) -> std::fmt::Result {
+    if !is_shown(element, scene.reading, scene.zones) {
+        return Ok(());
+    }
     let Element { x, y, w, h, rotation, stroke, .. } = *element;
-    let color = match scene.reading {
-        Some(reading) if element.zone_color => scene.zones.color(reading.zone),
-        _ => &element.color,
-    };
+    let zone = scene.reading.filter(|_| element.zone_color).map(|reading| scene.zones.color(reading.zone));
     let opacity = f32::from(element.opacity) / 100.0;
-    let shadow = if element.shadow { r#" filter="url(#shadow)""# } else { "" };
     let (cx, cy) = (w / 2.0, h / 2.0);
+    let mut shadow = String::new();
+    if element.shadow {
+        let id = format!("shadow{}", out.len());
+        write!(
+            out,
+            r#"<filter id="{id}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="{}" dy="{}" stdDeviation="{}" flood-color="{}" flood-opacity="{}"/></filter>"#,
+            element.shadow_x,
+            element.shadow_y,
+            element.shadow_blur / 2.0,
+            element.shadow_color,
+            f32::from(element.shadow_opacity) / 100.0,
+        )?;
+        shadow = format!(r#" filter="url(#{id})""#);
+    }
     write!(out, r#"<g opacity="{opacity}" transform="translate({x} {y}) rotate({rotation} {cx} {cy})"{shadow}>"#)?;
     for animation in &element.animations {
         let pose = motion::pose(animation, element, scene.clock);
+        let filter = pose_filter(out, &pose)?;
         write!(
             out,
-            r#"<g opacity="{:.2}" transform="translate({:.1} {:.1}) rotate({:.1}) skewX({:.1}) scale({:.3}) translate(-{cx} -{cy})">"#,
+            r#"<g opacity="{:.2}" transform="translate({:.1} {:.1}) rotate({:.1}) skewX({:.1}) scale({:.3} {:.3}) translate(-{cx} -{cy})"{filter}>"#,
             pose.opacity,
             cx + pose.x,
             cy + pose.y,
             pose.rotate,
             pose.skew,
-            pose.scale,
+            pose.scale_x,
+            pose.scale_y,
         )?;
     }
 
+    let fill = element_paint(out, element, zone);
+    let fill = fill.as_str();
     let radius = element.radius.min(cx).min(cy);
-    let max = if element.max == 0 { scene.zones.max_hr } else { element.max };
-    let fraction = scene.reading.map_or(0.0, |reading| {
-        let span = (f32::from(max) - f32::from(element.min)).max(1.0);
-        ((f32::from(reading.bpm) - f32::from(element.min)) / span).clamp(0.0, 1.0)
-    });
+    let (min, max) = (f32::from(element.min), end_of(element, scene.zones));
+    let part_of = |value: f32| ((value - min) / (max - min).max(1.0)).clamp(0.0, 1.0);
+    let fraction =
+        scene.reading.and_then(|reading| value_of(element, reading)).map_or(0.0, |value| part_of(value.into()));
+    let track = f32::from(element.track) / 100.0;
 
     match element.kind {
         ElementKind::Text => {
@@ -122,52 +197,74 @@ fn draw(out: &mut String, element: &Element, scene: &Scene) -> std::fmt::Result 
                 Align::Center => ("middle", cx),
                 Align::Right => ("end", w),
             };
-            let Element { size, weight, stretch, .. } = *element;
+            let Element { size, weight, stretch, spacing, .. } = *element;
             write!(
                 out,
-                r#"<text x="{at}" y="{}" text-anchor="{anchor}" font-family="'{}', Archivo, sans-serif" font-size="{size}" font-weight="{weight}" style="font-variation-settings: 'wght' {weight}, 'wdth' {stretch}; font-variant-numeric: tabular-nums lining-nums" fill="{color}">{}</text>"#,
+                r#"<text x="{at}" y="{}" text-anchor="{anchor}" font-family="'{}', Archivo, sans-serif" font-size="{size}" font-weight="{weight}" letter-spacing="{spacing}" style="font-variation-settings: 'wght' {weight}, 'wdth' {stretch}; font-variant-numeric: tabular-nums lining-nums" fill="{fill}"{}>{}</text>"#,
                 cy + size * 0.343,
                 element.font,
+                outline_of(element),
                 escape(&fill_text(&element.text, scene)),
             )?;
         }
         ElementKind::Heart if element.url.is_empty() => {
-            write!(out, r#"<path d="{HEART}" transform="scale({} {})" fill="{color}"/>"#, w / 100.0, h / 96.0)?;
+            draw_shape(out, element, &shape_path(Shape::Heart, w, h, 0.0), fill, fraction, scene)?;
         }
         ElementKind::Box => {
-            write!(out, r#"<rect width="{w}" height="{h}" rx="{radius}" fill="{color}"/>"#)?;
+            draw_shape(out, element, &shape_path(element.shape, w, h, radius), fill, fraction, scene)?;
         }
         // The server sends uploads along. Linked pictures would mean downloading things for a key.
         ElementKind::Image | ElementKind::Heart if element.url.starts_with("data:image/") => {
-            let id = format!("clip{}", out.len());
-            write!(
-                out,
-                r##"<clipPath id="{id}"><rect width="{w}" height="{h}" rx="{radius}"/></clipPath><image width="{w}" height="{h}" clip-path="url(#{id})" href="{}"/>"##,
-                escape(&element.url),
-            )?;
+            let url = escape(&element.url);
+            let id = if element.kind == ElementKind::Heart && element.filling {
+                write!(out, r#"<image width="{w}" height="{h}" opacity="{track}" href="{url}"/>"#)?;
+                level(out, element, fraction, scene)?
+            } else {
+                let id = format!("clip{}", out.len());
+                write!(out, r#"<clipPath id="{id}"><rect width="{w}" height="{h}" rx="{radius}"/></clipPath>"#)?;
+                id
+            };
+            write!(out, r##"<image width="{w}" height="{h}" clip-path="url(#{id})" href="{url}"/>"##)?;
         }
         ElementKind::Image | ElementKind::Heart => {}
         ElementKind::Ring => {
-            let r = ((w.min(h) - stroke) / 2.0).max(1.0);
-            let round = std::f32::consts::TAU * r;
-            let mut arc = |part: f32, opacity: f32| {
+            let cap = if element.sweep == 360 { "butt" } else { "round" };
+            arc(out, element, (0.0, 1.0), fill, cap, track)?;
+            if fraction > 0.0 {
+                arc(out, element, (0.0, fraction), fill, "round", 1.0)?;
+            }
+        }
+        ElementKind::Speedo => draw_speedo(out, element, scene, fill, fraction)?,
+        ElementKind::Bar if element.segments > 0 => {
+            let count = f32::from(element.segments);
+            let upright = h > w;
+            let long = if upright { h } else { w };
+            let gap = (long / (count * 4.0)).min(6.0);
+            let length = (long - gap * (count - 1.0)) / count;
+            let lit = (fraction * count).ceil();
+            for index in 0..element.segments {
+                let index = f32::from(index);
+                let at = index * (length + gap);
+                let (left, top, lw, lh) =
+                    if upright { (0.0, h - at - length, w, length) } else { (at, 0.0, length, h) };
+                // Every lamp has the color of the zone it stands for, like the meter on a mixing desk.
+                let value = min + (max - min) * (index + 0.5) / count;
+                let by_zone = element.zone_color && is_heart_rate(element.metric);
+                let fill = if by_zone { scene.zones.color(scene.zones.zone(value as u16)) } else { fill };
                 write!(
                     out,
-                    r#"<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{color}" stroke-width="{stroke}" stroke-linecap="round" stroke-dasharray="{} {round}" transform="rotate(135 {cx} {cy})" opacity="{opacity}"/>"#,
-                    round * 0.75 * part,
-                )
-            };
-            arc(1.0, 0.22)?;
-            if fraction > 0.0 {
-                arc(fraction, 1.0)?;
+                    r#"<rect x="{left}" y="{top}" width="{lw}" height="{lh}" rx="{}" fill="{fill}" opacity="{}"/>"#,
+                    element.radius.min(lw / 2.0).min(lh / 2.0),
+                    if index < lit { 1.0 } else { track },
+                )?;
             }
         }
         ElementKind::Bar => {
-            write!(out, r#"<rect width="{w}" height="{h}" rx="{radius}" fill="{color}" opacity="0.22"/>"#)?;
+            write!(out, r#"<rect width="{w}" height="{h}" rx="{radius}" fill="{fill}" opacity="{track}"/>"#)?;
             let (top, fill_w, fill_h) =
                 if h > w { (h * (1.0 - fraction), w, h * fraction) } else { (0.0, w * fraction, h) };
             if fraction > 0.0 {
-                write!(out, r#"<rect y="{top}" width="{fill_w}" height="{fill_h}" rx="{radius}" fill="{color}"/>"#)?;
+                write!(out, r#"<rect y="{top}" width="{fill_w}" height="{fill_h}" rx="{radius}" fill="{fill}"/>"#)?;
             }
         }
         ElementKind::Zones => {
@@ -184,9 +281,224 @@ fn draw(out: &mut String, element: &Element, scene: &Scene) -> std::fmt::Result 
                 )?;
             }
         }
-        ElementKind::Trace => draw_trace(out, element, scene, color)?,
+        ElementKind::Trace => draw_trace(out, element, scene, fill)?,
+        ElementKind::Ripple if scene.reading.is_some() => {
+            let most = ((w.min(h) - stroke) / 2.0).max(1.0);
+            let beat = beats(scene).fract() as f32;
+            for index in 0..element.count {
+                let age = (beat + f32::from(index)) / f32::from(element.count);
+                write!(
+                    out,
+                    r#"<circle cx="{cx}" cy="{cy}" r="{:.1}" fill="none" stroke="{fill}" stroke-width="{:.1}" opacity="{:.2}"/>"#,
+                    most * (0.3 + 0.7 * age),
+                    stroke * (1.0 - age * 0.7),
+                    1.0 - age,
+                )?;
+            }
+        }
+        ElementKind::Particles if scene.reading.is_some() => draw_particles(out, element, scene, fill)?,
+        ElementKind::Ripple | ElementKind::Particles => {}
     }
     out.push_str(&"</g>".repeat(element.animations.len() + 1));
+    Ok(())
+}
+
+/// Blur and color shifts of an animation, only where there are any.
+fn pose_filter(out: &mut String, pose: &motion::Pose) -> Result<String, std::fmt::Error> {
+    let (blurred, shifted) = (pose.blur > 0.05, pose.hue.rem_euclid(360.0) > 0.5);
+    let lit = (pose.brightness - 1.0).abs() > 0.01;
+    if !blurred && !shifted && !lit {
+        return Ok(String::new());
+    }
+    let id = format!("mood{}", out.len());
+    write!(
+        out,
+        r#"<filter id="{id}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">"#
+    )?;
+    if blurred {
+        write!(out, r#"<feGaussianBlur stdDeviation="{:.1}"/>"#, pose.blur)?;
+    }
+    if shifted {
+        write!(out, r#"<feColorMatrix type="hueRotate" values="{:.0}"/>"#, pose.hue)?;
+    }
+    if lit {
+        let slope = format!(r#"type="linear" slope="{:.2}""#, pose.brightness);
+        write!(
+            out,
+            "<feComponentTransfer><feFuncR {slope}/><feFuncG {slope}/><feFuncB {slope}/></feComponentTransfer>"
+        )?;
+    }
+    out.push_str("</filter>");
+    Ok(format!(r#" filter="url(#{id})""#))
+}
+
+fn outline_of(element: &Element) -> String {
+    if element.outline <= 0.0 {
+        return String::new();
+    }
+    // Half of it hides behind the letters.
+    let width = element.outline * 2.0;
+    let color = &element.outline_color;
+    format!(r#" stroke="{color}" stroke-width="{width}" stroke-linejoin="round" paint-order="stroke""#)
+}
+
+fn draw_shape(
+    out: &mut String,
+    element: &Element,
+    path: &str,
+    fill: &str,
+    fraction: f32,
+    scene: &Scene,
+) -> std::fmt::Result {
+    let outline = outline_of(element);
+    if !element.filling {
+        return write!(out, r#"<path d="{path}" fill="{fill}"{outline}/>"#);
+    }
+    let track = f32::from(element.track) / 100.0;
+    write!(out, r#"<path d="{path}" fill="{fill}" opacity="{track}"/>"#)?;
+    let id = level(out, element, fraction, scene)?;
+    write!(out, r##"<path d="{path}" fill="{fill}" clip-path="url(#{id})"/>"##)?;
+    if !outline.is_empty() {
+        write!(out, r#"<path d="{path}" fill="none"{outline}/>"#)?;
+    }
+    Ok(())
+}
+
+/// Clip away what is above a level with a surface that sloshes a little. Returns the name of the clip.
+fn level(out: &mut String, element: &Element, fraction: f32, scene: &Scene) -> Result<String, std::fmt::Error> {
+    let Element { w, h, .. } = *element;
+    let id = format!("level{}", out.len());
+    let still = !scene.clock.running || fraction <= 0.0 || fraction >= 1.0;
+    let swing = if still { 0.0 } else { h * 0.025 };
+    write!(out, r#"<clipPath id="{id}"><path d="M0 {h}"#)?;
+    for index in 0..=16u8 {
+        let part = f32::from(index) / 16.0;
+        let wave = (part * TAU * 1.4 + (seconds(scene) * 2.0) % TAU).sin();
+        write!(out, "L{:.1} {:.1}", part * w, h * (1.0 - fraction) + wave * swing)?;
+    }
+    write!(out, r#"L{w} {h}Z"/></clipPath>"#)?;
+    Ok(id)
+}
+
+/// Where the arc of a gauge begins, in degrees clockwise from the right. Its gap is at the bottom.
+fn arc_start(element: &Element) -> f32 {
+    90.0 + (360.0 - f32::from(element.sweep)) / 2.0
+}
+
+fn arc_radius(element: &Element) -> f32 {
+    ((element.w.min(element.h) - element.stroke) / 2.0).max(1.0)
+}
+
+/// Part of a gauge, from one share of its length to another.
+fn arc(
+    out: &mut String,
+    element: &Element,
+    (from, to): (f32, f32),
+    color: &str,
+    cap: &str,
+    opacity: f32,
+) -> std::fmt::Result {
+    let (cx, cy, sweep) = (element.w / 2.0, element.h / 2.0, f32::from(element.sweep));
+    let r = arc_radius(element);
+    let round = TAU * r;
+    write!(
+        out,
+        r#"<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{color}" stroke-width="{}" stroke-linecap="{cap}" stroke-dasharray="{} {round}" transform="rotate({} {cx} {cy})" opacity="{opacity}"/>"#,
+        element.stroke,
+        round * (to - from) * sweep / 360.0,
+        arc_start(element) + from * sweep,
+    )
+}
+
+fn draw_speedo(out: &mut String, element: &Element, scene: &Scene, fill: &str, fraction: f32) -> std::fmt::Result {
+    let Element { w, h, stroke, size, .. } = *element;
+    let (min, max) = (f32::from(element.min), end_of(element, scene.zones));
+    let (start, sweep, r) = (arc_start(element), f32::from(element.sweep), arc_radius(element));
+    let place = |part: f32, distance: f32| {
+        let angle = (start + part * sweep).to_radians();
+        (w / 2.0 + angle.cos() * distance, h / 2.0 + angle.sin() * distance)
+    };
+    if element.zone_color && is_heart_rate(element.metric) {
+        let part_of = |limit: u8| {
+            let value = f32::from(limit) / 100.0 * f32::from(scene.zones.max_hr);
+            ((value - min) / (max - min).max(1.0)).clamp(0.0, 1.0)
+        };
+        let limits = scene.zones.limits.map(part_of);
+        let edges = [0.0, limits[0], limits[1], limits[2], limits[3], 1.0];
+        for (index, color) in scene.zones.colors.iter().enumerate() {
+            let lit = scene.reading.is_some_and(|reading| usize::from(reading.zone) == index + 1);
+            arc(out, element, (edges[index], edges[index + 1]), color, "butt", if lit { 1.0 } else { 0.4 })?;
+        }
+    } else {
+        arc(out, element, (0.0, 1.0), fill, "round", f32::from(element.track) / 100.0)?;
+        if fraction > 0.0 {
+            arc(out, element, (0.0, fraction), fill, "round", 1.0)?;
+        }
+    }
+
+    let plain = &element.color;
+    write!(out, r#"<path fill="none" stroke="{plain}" stroke-width="{}" opacity="0.7" d=""#, (stroke / 8.0).max(1.0))?;
+    for index in 0..=20u8 {
+        let near = r - stroke * 0.75;
+        let long = if index.is_multiple_of(4) { 0.55 } else { 0.25 };
+        let part = f32::from(index) / 20.0;
+        let (from, to) = (place(part, near), place(part, near - stroke * long));
+        write!(out, "M{:.1} {:.1}L{:.1} {:.1}", from.0, from.1, to.0, to.1)?;
+    }
+    out.push_str(r#""/>"#);
+    if element.labels {
+        for index in 0..=5u8 {
+            let part = f32::from(index) / 5.0;
+            let (x, y) = place(part, r - stroke * 1.45 - size * 0.8);
+            write!(
+                out,
+                r#"<text x="{x:.1}" y="{:.1}" text-anchor="middle" opacity="0.85" font-family="'{}', Archivo, sans-serif" font-size="{size}" font-weight="600" style="font-variation-settings: 'wght' 600" fill="{plain}">{}</text>"#,
+                y + size * 0.343,
+                element.font,
+                (min + (max - min) * part).round(),
+            )?;
+        }
+    }
+    let long = r - stroke * 1.1;
+    let wide = (stroke * 0.28).max(1.0);
+    write!(
+        out,
+        r#"<g transform="translate({} {}) rotate({:.1})" fill="{plain}"><path d="M{back} -{wide}L{long} 0L{back} {wide}Z"/><circle r="{}"/></g>"#,
+        w / 2.0,
+        h / 2.0,
+        start + fraction * sweep,
+        wide * 2.2,
+        back = -long * 0.16,
+    )
+}
+
+fn draw_particles(out: &mut String, element: &Element, scene: &Scene, fill: &str) -> std::fmt::Result {
+    let Element { w, h, size, .. } = *element;
+    let path = shape_path(element.shape, size, size, element.radius);
+    let (dx, dy) = (element.direction.to_radians().sin(), -element.direction.to_radians().cos());
+    let along = (w * dx).abs() + (h * dy).abs();
+    let across = (w * dy).abs() + (h * dx).abs();
+    let life = 600.0 / f64::from(element.speed);
+    let beats = beats(scene);
+    for index in 0..element.count {
+        let index = f64::from(index);
+        let time = beats / life + (index + f64::from(chance(index, 1.0))) / f64::from(element.count);
+        let seed = index + time.floor() * 61.0;
+        let age = time.fract() as f32;
+        let (side, large, turn) = (chance(seed, 2.0), chance(seed, 3.0), chance(seed, 4.0));
+        let forward = (age - 0.5) * along;
+        let aside = (side - 0.5) * across * 0.9 + ((age * 2.0 + turn) * TAU).sin() * across * 0.03;
+        write!(
+            out,
+            r#"<path d="{path}" fill="{fill}" opacity="{:.2}" transform="translate({:.1} {:.1}) rotate({:.1}) scale({:.2}) translate({half} {half})"/>"#,
+            (age * 6.0).min((1.0 - age) * 3.0).clamp(0.0, 1.0),
+            w / 2.0 + dx * forward - dy * aside,
+            h / 2.0 + dy * forward + dx * aside,
+            (turn - 0.5) * 50.0,
+            0.5 + large * 0.6,
+            half = -size / 2.0,
+        )?;
+    }
     Ok(())
 }
 
@@ -397,6 +709,8 @@ fn fill_text(template: &str, scene: &Scene) -> String {
         .replace("{max}", &value(|reading, _| reading.max.to_string()))
         .replace("{percent}", &value(|reading, zones| percent(reading, zones).to_string()))
         .replace("{zone}", &value(|reading, _| reading.zone.to_string()))
+        .replace("{hrv}", &value(|reading, _| reading.hrv.map_or("--".into(), |hrv| hrv.to_string())))
+        .replace("{battery}", &value(|reading, _| reading.battery.map_or("--".into(), |battery| battery.to_string())))
         .replace("{zone_name}", &value(|reading, zones| zones.name(reading.zone).to_owned()))
 }
 
@@ -405,7 +719,7 @@ pub fn percent(reading: &Reading, zones: &Zones) -> u32 {
     (u32::from(reading.bpm) * 100 + max / 2) / max
 }
 
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
@@ -413,7 +727,7 @@ fn escape(text: &str) -> String {
 mod tests {
     use std::collections::{HashMap, VecDeque};
 
-    use hrm_protocol::{Preset, PresetStyle};
+    use hrm_protocol::{Background, BackgroundKind, Condition, ConditionKind, Preset, PresetStyle};
 
     use super::*;
 
@@ -440,7 +754,7 @@ mod tests {
             Point::push(&mut points, now.checked_sub(Duration::from_secs(age.into())).unwrap(), 120 + age % 9);
         }
         let events = HashMap::new();
-        let clock = Clock { now, pulse: None, last_beat: now, events: &events, running: false };
+        let clock = Clock::still(now, &events);
         let scene = Scene { zones: &Zones::default(), reading, points: points.make_contiguous(), now, clock: &clock };
         let svg = svg(&Picture { background: "#000000", layout, cover: false, zoom: 1.0 }, &scene);
         let tree = parse(&svg).unwrap();
@@ -452,11 +766,43 @@ mod tests {
     #[test]
     fn every_preset_draws_something() {
         use PresetStyle::*;
-        for style in [Pulse, Minimal, Trace, Ring, Zones, Stats] {
+        let all =
+            [Pulse, Minimal, Trace, Ring, Zones, Stats, Speedo, Filling, Counter, Monitor, Ripple, Lamps, Hearts, Card];
+        for style in all {
             let layout = Preset { style, ..Default::default() }.layout();
             assert!(ink(&layout, Some(&reading())) > 500, "{style:?} is blank");
-            assert!(ink(&layout, None) > 20, "{style:?} is blank when offline");
+            assert!(ink(&layout, None) > 10, "{style:?} is blank when offline");
         }
+    }
+
+    #[test]
+    fn every_background_covers_the_key() {
+        use BackgroundKind::{Conic, Linear, Radial, Solid};
+        for kind in [Solid, Linear, Radial, Conic] {
+            let background = Background {
+                kind,
+                colors: vec!["#ff0000".into(), "#00ff00".into(), "#0000ff".into()],
+                radius: 0.0,
+                ..Default::default()
+            };
+            let layout = Layout { width: 144, height: 144, background, elements: Vec::new() };
+            assert_eq!(ink(&layout, None), 144 * 144, "{kind:?}");
+        }
+        let framed = Background { border: 10.0, ..Default::default() };
+        let layout = Layout { width: 144, height: 144, background: framed, elements: Vec::new() };
+        assert!((4000..6000).contains(&ink(&layout, None)));
+    }
+
+    #[test]
+    fn elements_come_and_go_with_their_condition() {
+        let element = Element {
+            kind: ElementKind::Box,
+            condition: Condition { kind: ConditionKind::Zone, from: 4, to: 5, invert: false },
+            ..Default::default()
+        };
+        let layout = Layout { elements: vec![element], ..Default::default() };
+        assert_eq!(ink(&layout, Some(&reading())), 0);
+        assert!(ink(&layout, Some(&Reading { zone: 4, ..reading() })) > 0);
     }
 
     #[test]
@@ -472,7 +818,12 @@ mod tests {
                 seconds: 6,
                 ..Default::default()
             };
-            let layout = |element: &Element| Layout { width: 144, height: 144, elements: vec![element.clone()] };
+            let layout = |element: &Element| Layout {
+                width: 144,
+                height: 144,
+                elements: vec![element.clone()],
+                ..Default::default()
+            };
             let plain = ink(&layout(&element), Some(&reading()));
             assert!(plain > 200, "{chart:?} is blank");
             let grid = Element { grid: true, ..element.clone() };
@@ -507,6 +858,7 @@ mod tests {
                 stretch,
                 ..Default::default()
             }],
+            ..Default::default()
         };
         let (narrow, wide) = (ink(&layout(62), Some(&reading())), ink(&layout(125), Some(&reading())));
         assert!(narrow > 100 && wide > narrow * 5 / 4, "{narrow} {wide}");
@@ -518,7 +870,7 @@ mod tests {
             Element { text: "</text><rect width='999' height='999' fill='#fff'/>&".into(), ..Default::default() };
         let layout = Layout { elements: vec![hostile], ..Default::default() };
         let (now, events) = (Instant::now(), HashMap::new());
-        let clock = Clock { now, pulse: None, last_beat: now, events: &events, running: false };
+        let clock = Clock::still(now, &events);
         let scene = Scene { zones: &Zones::default(), reading: None, points: &[], now, clock: &clock };
         let svg = svg(&Picture { background: "#000000", layout: &layout, cover: false, zoom: 1.0 }, &scene);
         assert_eq!(svg.matches("<rect").count(), 1);

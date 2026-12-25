@@ -25,6 +25,32 @@ pub enum Effect {
     Spin,
     Blink,
     Pop,
+    Thump,
+    Jelly,
+    Breathe,
+    Jump,
+    Hover,
+    Drift,
+    Orbit,
+    Wobble,
+    Nod,
+    Tada,
+    Flip,
+    Coin,
+    Roll,
+    Stretch,
+    Glitch,
+    Glow,
+    Flash,
+    Rainbow,
+    Focus,
+    FadeIn,
+    Rise,
+    DropIn,
+    ZoomIn,
+    SlideIn,
+    SpinIn,
+    Stamp,
     /// Moves along [`Animation::frames`].
     Custom,
 }
@@ -41,6 +67,27 @@ pub enum Timing {
     Fixed,
     /// Plays when another app calls the trigger link with the name in [`Animation::event`].
     Event,
+    /// Plays once when the element shows up.
+    Appear,
+    /// Plays whenever the heart rate is another number than before.
+    Change,
+    /// Plays whenever the heart enters another effort zone.
+    Zone,
+}
+
+/// How to get from one step to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Easing {
+    /// Whatever suits the effect.
+    #[default]
+    Auto,
+    Smooth,
+    Linear,
+    /// Goes a little too far and swings back.
+    Springy,
+    /// Waits, then jumps.
+    Jumpy,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,6 +97,16 @@ pub struct Animation {
     pub timing: Timing,
     /// Length of one cycle. With stages, this applies below the first one.
     pub duration_ms: u32,
+    /// How many heartbeats one cycle takes. Only for [`Timing::Heart`].
+    pub beats: u8,
+    /// Start this much later, so that several elements can take turns.
+    pub delay_ms: u32,
+    pub easing: Easing,
+    /// Play it backwards.
+    pub reverse: bool,
+    /// Rest while the heart rate is not between these two. Zero means no limit.
+    pub only_from: u16,
+    pub only_to: u16,
     /// Percent by which movements are exaggerated or toned down.
     pub strength: u16,
     /// Move more the closer the heart rate gets to its maximum.
@@ -88,11 +145,33 @@ pub struct Frame {
     pub skew: f32,
     /// Percent.
     pub opacity: f32,
+    /// Percent, on top of `scale`. Negative values mirror.
+    pub scale_x: f32,
+    pub scale_y: f32,
+    /// Pixels.
+    pub blur: f32,
+    /// Shift of all colors in degrees.
+    pub hue: f32,
+    /// Percent.
+    pub brightness: f32,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { at: 0.0, scale: 100.0, x: 0.0, y: 0.0, rotate: 0.0, skew: 0.0, opacity: 100.0 }
+        Self {
+            at: 0.0,
+            scale: 100.0,
+            x: 0.0,
+            y: 0.0,
+            rotate: 0.0,
+            skew: 0.0,
+            opacity: 100.0,
+            scale_x: 100.0,
+            scale_y: 100.0,
+            blur: 0.0,
+            hue: 0.0,
+            brightness: 100.0,
+        }
     }
 }
 
@@ -102,6 +181,12 @@ impl Default for Animation {
             effect: Effect::default(),
             timing: Timing::default(),
             duration_ms: 1000,
+            beats: 1,
+            delay_ms: 0,
+            easing: Easing::default(),
+            reverse: false,
+            only_from: 0,
+            only_to: 0,
             strength: 100,
             intensify: false,
             stages: Vec::new(),
@@ -124,14 +209,22 @@ impl Animation {
     /// Cycle length for a heart rate. `None` means that there is nothing to follow right now.
     pub fn cycle_ms(&self, bpm: Option<u16>) -> Option<f32> {
         match self.timing {
-            Timing::Heart => bpm.map(|bpm| 60_000.0 / f32::from(bpm.max(1))),
-            Timing::Fixed | Timing::Event => Some(self.duration_ms as f32),
+            Timing::Heart => bpm.map(|bpm| 60_000.0 * f32::from(self.beats) / f32::from(bpm.max(1))),
+            Timing::Fixed | Timing::Event | Timing::Appear | Timing::Change | Timing::Zone => {
+                Some(self.duration_ms as f32)
+            }
             Timing::Stages => {
                 let reached = self.stages.iter().filter(|stage| bpm.is_some_and(|bpm| bpm >= stage.from));
                 let stage = reached.max_by_key(|stage| stage.from);
                 Some(stage.map_or(self.duration_ms, |stage| stage.duration_ms) as f32)
             }
         }
+    }
+
+    /// Whether the heart rate is where this animation is supposed to play.
+    pub fn is_wanted(&self, bpm: Option<u16>) -> bool {
+        let Some(bpm) = bpm else { return self.only_from == 0 && self.only_to == 0 };
+        bpm >= self.only_from && (self.only_to == 0 || bpm <= self.only_to)
     }
 
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
@@ -142,6 +235,12 @@ impl Animation {
         }
         if self.stages.len() > MAX_STAGES || self.stages.iter().any(|stage| stage.from > 250) {
             return Err("An animation can have at most 10 stages, up to 250 BPM.");
+        }
+        if !(1..=32).contains(&self.beats) || self.delay_ms > 60_000 {
+            return Err("An animation can take up to 32 heartbeats and start up to a minute late.");
+        }
+        if self.only_to != 0 && self.only_to < self.only_from {
+            return Err("The end of a range must be higher than its start.");
         }
         if self.strength > 400 || !(1..=100).contains(&self.repeat) {
             return Err("Animation strength or repeat count is out of range.");
@@ -157,6 +256,10 @@ impl Animation {
                 && within(frame.rotate, -3600.0, 3600.0)
                 && within(frame.skew, -80.0, 80.0)
                 && within(frame.opacity, 0.0, 100.0)
+                && [frame.scale_x, frame.scale_y].iter().all(|scale| within(*scale, -1000.0, 1000.0))
+                && within(frame.blur, 0.0, 100.0)
+                && within(frame.hue, -3600.0, 3600.0)
+                && within(frame.brightness, 0.0, 1000.0)
         };
         if self.frames.len() > MAX_FRAMES || !self.frames.iter().all(frame_ok) {
             return Err("A custom animation can have at most 20 steps, and one of them is out of range.");

@@ -13,8 +13,10 @@ device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, wid
 - **Automations**: `rules.rs` decides when, without any side effects, so it is easy to test.
   `automations.rs` listens to the hub and does things, `obs.rs` talks to OBS.
 - **A widget is a layout**: a canvas with elements. Default styles are turned into one on the server
-  (`Preset::layout`), so the two renderers only ever draw layouts: `web/assets/widget-view.js` in browsers
-  and `plugins/opendeck/src/render.rs` on keys.
+  (`Preset::layout`), so the two renderers only ever draw layouts: `widget-view.js`, `drawers.js`,
+  `paint.js` and `motion.js` in browsers, and `render.rs`, `paint.rs` and `motion.rs` on keys.
+- **The visual editor** is `canvas-editor.js`. `elements.js` lists what can be added and
+  `element-panel.js` has its settings, made of the fields in `controls.js`.
 - **`web`** is plain JavaScript modules without a build step. Release builds embed it in the server.
 - **`android/core`** has the connection code that both Kotlin apps share.
 
@@ -56,11 +58,16 @@ same signature, so keep that key.
 **A movement** for animations: describe it in `web/assets/effects.json` and add its name to `Effect` in
 `crates/protocol/src/animation.rs`. Editor, browser and keys pick it up from there.
 
-**A Default style**: add it to `PresetStyle` and `Preset::layout` in `crates/protocol/src/widget.rs`, and
+**A Default look**: add it to `PresetStyle` and `Preset::layout` in `crates/protocol/src/widget.rs`, and
 to `STYLES` in `web/assets/widgets.js`.
 
-**An element**: add it to `ElementKind`, draw it in `widget-view.js` and `render.rs`, and list it in
-`KINDS`, `ADDABLE` and `#elementPanel` in `web/assets/canvas-editor.js`.
+**An element**: add it to `ElementKind`, draw it in `drawers.js` and `render.rs`, list it in `KINDS` and
+`ADDABLE` in `web/assets/elements.js`, and give it settings in `element-panel.js`.
+
+**A shape**: add its outline to `web/assets/shapes.json`, its name to `Shape` in
+`crates/protocol/src/widget.rs` and to `SHAPES` in `element-panel.js`.
+
+**A sound**: add it to `Voice` in `crates/protocol/src/widget.rs` and to `web/assets/sounds.js`.
 
 **An icon or the banner**: change the drawings in `assets/brand` and run `bun assets/brand/render.ts`. It
 makes the favicon, the app icon and the banners. The Android icons are the same drawing, copied into

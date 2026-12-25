@@ -3,7 +3,9 @@
 - [Add one to OBS or Streamlabs](#add-one-to-obs-or-streamlabs)
 - [Default](#default)
 - [Custom: the visual editor](#custom-the-visual-editor)
+- [Background](#background)
 - [Animations](#animations)
+- [Sounds](#sounds)
 - [Pictures](#pictures)
 - [Custom with code](#custom-with-code)
 - [Recipes](#recipes)
@@ -27,6 +29,7 @@ The editor tells you which one.
 | Show readings from | One device, or whichever is measuring |
 | Animate | Off stops all animations |
 | Hide when offline | Off shows dashes instead |
+| Hold back by (seconds) | Delays the widget, for cameras and games that reach OBS late |
 | Offline after (seconds) | 15 by default. Raise it for a Galaxy Fit, whose readings arrive late. |
 
 > Anyone with the widget link can read your current heart rate. If it was visible on stream, **Create
@@ -34,9 +37,9 @@ The editor tells you which one.
 
 ## Default
 
-![The six styles](images/styles.png)
+![The fourteen looks](images/styles.png)
 
-| Style | Natural size | |
+| Look | Natural size | |
 | --- | --- | --- |
 | Beating heart | 420 × 160 | Can use your own heart |
 | Number only | 240 × 180 | |
@@ -44,7 +47,14 @@ The editor tells you which one.
 | Ring gauge | 300 × 300 | Fills up towards your maximum |
 | Effort zones | 480 × 170 | Name of the zone and five segments |
 | Low, average, high | 520 × 170 | Can use your own heart |
-
+| Speedometer | 320 × 290 | A needle, and the effort zones around it |
+| Heart that fills up | 280 × 270 | Can use your own heart |
+| Rolling digits | 330 × 160 | Like an old counter |
+| Hospital monitor | 620 × 200 | |
+| Ripples | 300 × 300 | One ring per beat |
+| Row of lamps | 440 × 150 | |
+| Floating hearts | 300 × 260 | |
+| Card | 400 × 200 | Can use your own heart |
 A width or height of 0 picks the natural size, or the one that fits the other side.
 **Accent follows the effort zone** recolors hearts, charts and gauges as you get going.
 
@@ -57,12 +67,14 @@ the panel.
 
 | Element | |
 | --- | --- |
-| Text | Words and values, see below. Any font installed on the computer that runs OBS. |
-| Heart | The shape in any color, or your own picture |
+| Text | Words and values, see below. Any font installed on the computer that runs OBS. Digits can roll. |
+| Heart | The shape in any color, or your own picture. It can fill up with your heart rate. |
+| Ripples | Rings that spread with each beat |
+| Particles | Hearts, stars, drops and more that float in any direction, in time with your heart |
 | Chart | Line, filled area, bars or heart monitor, over 3 to 300 seconds |
-| Ring gauge, bar gauge | Between two heart rates. An end of 0 stands for your maximum. |
+| Ring gauge, speedometer, bar gauge | Heart rate, lowest, average, highest, variability or battery. A bar can be a row of lamps. |
 | Zone segments | Five segments with the current one lit up |
-| Box | A background or a line. Rounded if you like. |
+| Shape | Rectangle, circle, triangle, star, bolt and more. Can fill up too. |
 | Picture | A logo, a frame, anything |
 
 Texts can contain these values, also several at once, such as `{bpm} BPM, {zone_name}`:
@@ -73,6 +85,8 @@ Texts can contain these values, also several at once, such as `{bpm} BPM, {zone_
 | `{min}`, `{avg}`, `{max}` | Of the [session](DASHBOARD.md#what-a-session-is) |
 | `{percent}` | Of your maximum heart rate |
 | `{zone}`, `{zone_name}` | 1 to 5, and its name |
+| `{hrv}` | Heart rate variability in milliseconds, if your device sends single beats |
+| `{battery}` | Of your device, in percent |
 
 The heart monitor chart is made up from your heart rate. It is not an ECG, since no watch hands that
 out.
@@ -80,40 +94,75 @@ out.
 **Size of the widget**: drag the edges of the canvas, or click the background and type it.
 **Resize the elements too** decides whether they grow along.
 
-Drag to move, use the corners to resize and the round handle to rotate. Elements snap to each other.
+Drag to move, use the corners to resize and the round handle to rotate. The buttons above the canvas
+zoom, line elements up, space them evenly and turn on a grid.
 
-| Key | |
+The list on the left shows what lies on top of what. Drag to change the order, and use the lock and the
+eye to protect or hide an element. Double-click a text on the canvas to change its words.
+
+| Mouse and keyboard | |
 | --- | --- |
-| Arrows, with <kbd>Shift</kbd> | Move by 1 or 10 pixels |
+| <kbd>Shift</kbd> + click, or a frame around them | Select several |
+| Click again | Go to the element below |
+| <kbd>Shift</kbd> while dragging | Move straight, or keep proportions at a corner |
 | <kbd>Alt</kbd> while dragging | No snapping |
-| <kbd>Shift</kbd> while resizing | Keep proportions |
-| <kbd>Ctrl</kbd>+<kbd>D</kbd>, <kbd>Del</kbd> | Duplicate, delete |
-| <kbd>]</kbd>, <kbd>[</kbd> | Bring forward, send back |
+| Arrows, with <kbd>Shift</kbd> | Move by 1 or 10 pixels |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>X</kbd>, <kbd>V</kbd>, <kbd>D</kbd> | Copy, cut, paste, duplicate. Pasting works in other widgets too. |
+| <kbd>]</kbd>, <kbd>[</kbd>, with <kbd>Shift</kbd> | Bring forward, send back, or all the way |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo, redo |
-| <kbd>Esc</kbd> | Select nothing |
+| <kbd>Ctrl</kbd>+wheel, <kbd>Ctrl</kbd>+<kbd>0</kbd> | Zoom, fit into the window |
+| <kbd>Del</kbd>, <kbd>Esc</kbd> | Delete, select nothing |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save |
 
 A widget holds up to 50 elements.
+
+### Show something only sometimes
+
+**Show it** on each element decides when it is there: in some effort zones, in a range of heart rates or
+effort, while measuring, during an alert, or at some battery levels. **The other way around** shows it
+whenever that is not the case. The editor always shows everything and fades what would be hidden now.
+
+## Background
+
+A color, a gradient, a gradient from the center, a color wheel or a picture, with rounded corners and a
+frame. Gradients have up to six colors and can turn slowly, and the first color can follow your effort
+zone. In Custom, click **Size and background** or an empty spot of the canvas.
+
+**Preview on** below the canvas is something else: it only shows how the widget looks over a dark or
+bright scene, and is not saved.
 
 ## Animations
 
 Every element can have up to four, also at the same time: a heart can beat and float.
 
-**Movement**: heartbeat, pulse, wave, bounce, float, swing, shake, spin, blink, pop, or **My own
-movement**. That one is a list of up to 20 steps. Each says where the element is at some point of the
-cycle, compared to its normal place: size, position, turn, slant and opacity.
+**Movement**: 36 of them, from a heartbeat to a glitch. Point at one to see it. **My own movement** is a
+list of up to 20 steps. Each says where the element is at some point of the cycle, compared to its normal
+place: size, position, turn, slant, opacity, blur, hue and light.
 
-**Speed**:
+**When**:
 
 | | |
 | --- | --- |
-| Once per heartbeat | One cycle per beat |
+| With the heartbeat | One cycle per beat, or over several beats |
 | Faster in stages | You say how long a cycle takes from which BPM on, in up to 10 stages |
 | Always the same speed | One fixed duration |
+| Once, when it appears | At the start, and when a condition brings the element back |
+| When the number changes, when the effort zone changes | Plays each time |
 | When another app triggers it | Plays when the trigger link is opened, see [INTEGRATIONS.md](INTEGRATIONS.md#trigger-an-animation) |
 
 **Strength** makes the movement bigger or smaller, and **Stronger at a higher heart rate** lets it grow
-with your effort.
+with your effort. **More options** has the flow, a later start, playing backwards, and a range of heart
+rates outside of which the animation rests.
+
+## Sounds
+
+Under **Behavior**, **Add sound** plays one of eight built-in sounds or your own file: with each
+heartbeat, at an alert, when the zone goes up or down, when readings start or stop, or when another app
+opens the trigger link. Files can be MP3, Ogg, WAV, FLAC, WebM or M4A of up to 2 MB.
+
+Your viewers hear what the browser source plays. To hear it yourself, tick **Control audio via OBS** in
+the browser source and turn on monitoring for it in the audio mixer of OBS. In a normal browser, click
+the widget once, because browsers stay silent until then.
 
 ## Pictures
 
@@ -147,7 +196,7 @@ Without any JavaScript:
 
 | | |
 | --- | --- |
-| `data-hrm="bpm"` | Fills the element. Also `min`, `avg`, `max`, `zone`, `zone_name` and `percent`. |
+| `data-hrm="bpm"` | Fills the element. Also `min`, `avg`, `max`, `zone`, `zone_name`, `percent`, `hrv` and `battery`. |
 | `--bpm`, `--beat`, `--zone-color` | Heart rate, length of one beat, color of the zone |
 | `.zone-1` to `.zone-5`, `.alert-low`, `.alert-high`, `.offline` | Classes on the body |
 
@@ -160,8 +209,8 @@ With JavaScript:
 | `hrm.onEvent((name) => …)` | Runs when another app opens the trigger link |
 | `hrm.reading` | The latest reading, or `null` |
 
-A reading has `bpm`, `min`, `avg`, `max`, `percent`, `zone`, `zone_name`, `zone_color` and `alert`,
-which is `"low"`, `"high"` or `null`.
+A reading has `bpm`, `min`, `avg`, `max`, `percent`, `zone`, `zone_name`, `zone_color`, `hrv`, `battery` and
+`alert`, which is `"low"`, `"high"` or `null`.
 
 Errors in your code are shown below it. On stream, a broken widget stays quiet.
 
@@ -171,13 +220,13 @@ Errors in your code are shown below it. On stream, a broken widget stays quiet.
 
 Without code. Add a **Picture** or **Text** to a Custom widget, then an animation:
 
-1. **Movement**: Pop. **Speed**: When another app triggers it. **Event name**: `new-sub`.
+1. **Movement**: Pop. **When**: When another app triggers it. **Event name**: `new-sub`.
 2. Turn on **Hide the element until then**, and set **Repeat** to 3.
 3. Press **Try it**, save, and let your bot open the trigger link with `new-sub` at the end.
 
 ### Panic mode
 
-Without code. Add a **Heart** with two animations: **Heartbeat** once per heartbeat, and **Shake** with
+Without code. Add a **Heart** with two animations: **Heartbeat** with the heartbeat, and **Shake** with
 **Faster in stages**. For the second one, turn on **Stronger at a higher heart rate**.
 
 ### Glowing edges
@@ -269,7 +318,7 @@ hrm.onReading(({ max }) => {
 ## Copy, move and share
 
 **Duplicate** makes a copy with links of its own. **Save to a file** stores the design and its uploaded
-pictures, but never the links, so you can share the file or **Import** it on another server.
+pictures and sounds, but never the links, so you can share the file or **Import** it on another server.
 
 Widgets with code see your heart rate and can send it elsewhere, so only import those from people you
 trust. You are asked before that happens.

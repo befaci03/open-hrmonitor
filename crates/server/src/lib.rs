@@ -138,6 +138,7 @@ pub fn router(state: AppState) -> Router {
         .route("/obs", get(automations::get_obs).put(automations::put_obs))
         .route("/obs/scenes", get(automations::obs_scenes))
         .route("/pictures", post(pictures::upload).layer(DefaultBodyLimit::max(pictures::MAX_UPLOAD)))
+        .route("/sounds", post(pictures::upload_sound).layer(DefaultBodyLimit::max(pictures::MAX_UPLOAD)))
         .route("/pictures/{id}/still", put(pictures::upload_still))
         .route("/history", get(api::history).delete(api::clear_history))
         .route("/export.csv", get(api::export_csv))

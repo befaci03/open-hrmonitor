@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use hrm_protocol::{Alert, Layout, Reading, Zones};
+use hrm_protocol::{Alert, BackgroundKind, Layout, Reading, Zones};
 use openaction::{Action, Instance, InstanceId, OpenActionResult, async_trait, get_instance, open_url};
 use serde_json::json;
 use tokio::sync::watch;
@@ -14,7 +14,7 @@ use crate::faces;
 use crate::feed::{self, Feed, State, Status};
 use crate::link::Link;
 use crate::motion::{self, Clock, EPOCH};
-use crate::render::{Picture, Scene, percent, png_url, svg};
+use crate::render::{Picture, Scene, is_alive, is_shown, percent, png_url, svg};
 use crate::settings::{
     Fit, HeartRateSettings, Offline, Press, WebWidgetSettings, color_or, effective_link, shared_link,
 };
@@ -129,6 +129,7 @@ async fn run_key(id: InstanceId, mut control: watch::Receiver<Control>) {
     let mut connection: Option<(Link, Arc<Feed>, watch::Receiver<State>)> = None;
     let mut drawn = String::new();
     let mut last_beat = Instant::now();
+    let mut beats = 0;
     let mut reported = None;
 
     loop {
@@ -159,9 +160,10 @@ async fn run_key(id: InstanceId, mut control: watch::Receiver<Control>) {
             // Catch up in whole beats to stay in rhythm, unless there is a long way to go.
             let behind = now.duration_since(last_beat);
             last_beat = if behind > period * 3 { now } else { last_beat + period };
+            beats += 1;
         }
 
-        let Drawing { svg: image, flashing, moving } = compose(&look, offset, state.as_ref(), now, last_beat);
+        let Drawing { svg: image, flashing, moving } = compose(&look, offset, state.as_ref(), now, (last_beat, beats));
         if image != drawn {
             // Drawing takes a few milliseconds of pure computation, so keep it off the event loop.
             let copy = image.clone();
@@ -209,10 +211,10 @@ struct Drawing {
     moving: bool,
 }
 
-fn compose(look: &Look, offset: i64, state: Option<&State>, now: Instant, last_beat: Instant) -> Drawing {
+fn compose(look: &Look, offset: i64, state: Option<&State>, now: Instant, heart: (Instant, u64)) -> Drawing {
     let notice = |text: &str, background: &str| {
         let (zones, events) = (Zones::default(), HashMap::new());
-        let clock = Clock { now, pulse: None, last_beat, events: &events, running: false };
+        let clock = Clock::still(now, &events);
         let scene = Scene { zones: &zones, reading: None, points: &[], now, clock: &clock };
         let layout = faces::message(text, "#ffffff");
         let picture = Picture { background: color_or(background, "#1d1722"), layout: &layout, cover: false, zoom: 1.0 };
@@ -242,12 +244,24 @@ fn compose(look: &Look, offset: i64, state: Option<&State>, now: Instant, last_b
     let clock = |reading: Option<&Reading>, running| Clock {
         now,
         pulse: reading.map(|reading| (reading.bpm, percent(reading, &widget.zones))),
-        last_beat,
+        last_beat: heart.0,
+        beats: heart.1,
+        started: state.started,
+        changed: state.changed,
+        moved_on: state.moved_on,
         events: &state.events,
         running,
     };
-    let is_moving =
-        |layout: &Layout, clock: &Clock| layout.elements.iter().any(|element| motion::is_moving(element, clock));
+    let is_moving = |layout: &Layout, clock: &Clock, reading: Option<&Reading>| {
+        let turns = layout.background.turn_s > 0
+            && matches!(layout.background.kind, BackgroundKind::Linear | BackgroundKind::Conic);
+        clock.running
+            && (turns
+                || layout.elements.iter().any(|element| {
+                    is_shown(element, reading, &widget.zones)
+                        && (is_alive(element, reading) || motion::is_moving(element, clock))
+                }))
+    };
 
     match look {
         Look::HeartRate(settings) => {
@@ -281,7 +295,7 @@ fn compose(look: &Look, offset: i64, state: Option<&State>, now: Instant, last_b
             let clock = clock(fresh, settings.animate);
             let scene = Scene { zones: &widget.zones, reading, points: &points, now: scrolled_to, clock: &clock };
             let picture = Picture { background: &background, layout: &layout, cover: false, zoom: 1.0 };
-            Drawing { svg: svg(&picture, &scene), flashing, moving: is_moving(&layout, &clock) }
+            Drawing { svg: svg(&picture, &scene), flashing, moving: is_moving(&layout, &clock, reading) }
         }
         Look::WebWidget(settings) => {
             let reading = fresh_for(widget.stale_after_s);
@@ -295,7 +309,7 @@ fn compose(look: &Look, offset: i64, state: Option<&State>, now: Instant, last_b
                 cover: settings.fit == Fit::Cover,
                 zoom: settings.zoom.clamp(20.0, 500.0) / 100.0,
             };
-            Drawing { svg: svg(&picture, &scene), flashing: false, moving: is_moving(layout, &clock) }
+            Drawing { svg: svg(&picture, &scene), flashing: false, moving: is_moving(layout, &clock, reading) }
         }
     }
 }
@@ -423,12 +437,12 @@ mod tests {
                 },
             }),
             points: [feed::Point { at: taken, bpm, beats: 0.0 }].into(),
-            events: HashMap::new(),
+            ..Default::default()
         }
     }
 
     fn image(settings: HeartRateSettings, offset: i64, state: &State) -> (String, bool) {
-        let drawing = compose(&Look::HeartRate(settings), offset, Some(state), Instant::now(), Instant::now());
+        let drawing = compose(&Look::HeartRate(settings), offset, Some(state), Instant::now(), (Instant::now(), 0));
         (drawing.svg, drawing.flashing)
     }
 
@@ -465,7 +479,7 @@ mod tests {
     #[test]
     fn mirrored_widgets_hide_like_the_original() {
         let look = Look::WebWidget(WebWidgetSettings::default());
-        let show = |state: &State| compose(&look, 0, Some(state), Instant::now(), Instant::now()).svg;
+        let show = |state: &State| compose(&look, 0, Some(state), Instant::now(), (Instant::now(), 0)).svg;
         assert!(show(&state(128, None, Duration::ZERO)).contains(">128<"));
         assert!(!show(&state(128, None, Duration::from_secs(20))).contains("<text"));
     }

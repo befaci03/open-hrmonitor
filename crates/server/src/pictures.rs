@@ -1,4 +1,4 @@
-//! Uploaded pictures.
+//! Uploaded pictures, and sounds, which are kept the same way.
 //!
 //! Browsers draw every format we accept except JPEG XL, which is converted on arrival. Stream Deck
 //! keys are drawn by the OpenDeck plugin, which gets a small PNG that the dashboard renders right
@@ -26,6 +26,7 @@ use crate::{AppState, now_ms};
 
 pub const MAX_UPLOAD: usize = 8 * 1024 * 1024;
 const MAX_STILL: usize = 500_000;
+const MAX_SOUND: usize = 2 * 1024 * 1024;
 /// Decoded size, in pixels. A tiny file can claim to be enormous.
 const MAX_JXL_PIXELS: u64 = 16_000_000;
 const MAX_JXL_MEMORY: usize = 1024 * 1024 * 1024;
@@ -63,6 +64,26 @@ fn sniff(bytes: &[u8]) -> Option<Format> {
         // Editors like to put declarations and comments in front of the actual drawing.
         let start = std::str::from_utf8(bytes).ok()?.trim_start_matches('\u{feff}').trim_start();
         (start.starts_with('<') && start.contains("<svg")).then_some(Format::Ready("image/svg+xml"))
+    }
+}
+
+/// The same for sounds: formats that browsers can decode.
+fn sniff_sound(bytes: &[u8]) -> Option<&'static str> {
+    let is_mp3_frame = bytes.first() == Some(&0xff) && bytes.get(1).is_some_and(|byte| byte & 0xe6 == 0xe2);
+    if bytes.starts_with(b"ID3") || is_mp3_frame {
+        Some("audio/mpeg")
+    } else if bytes.starts_with(b"OggS") {
+        Some("audio/ogg")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        Some("audio/wav")
+    } else if bytes.starts_with(b"fLaC") {
+        Some("audio/flac")
+    } else if bytes.starts_with(b"\x1a\x45\xdf\xa3") {
+        Some("audio/webm")
+    } else if bytes.get(4..11) == Some(b"ftypM4A") {
+        Some("audio/mp4")
+    } else {
+        None
     }
 }
 
@@ -110,7 +131,24 @@ pub async fn upload(State(state): State<AppState>, _: Session, body: Bytes) -> A
             (PNG, Bytes::from(converted.map_err(problem)?))
         }
     };
-    // Naming files after their content means the same picture is only ever stored once.
+    store(&state, kind, bytes).await
+}
+
+pub async fn upload_sound(
+    State(state): State<AppState>,
+    _: Session,
+    body: Bytes,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    if body.len() > MAX_SOUND {
+        return Err(ApiError::bad_request("That sound is too large. Keep it under 2 MB."));
+    }
+    let unknown = "That file is not a sound we know. Use MP3, Ogg, WAV, FLAC, WebM or M4A.";
+    let kind = sniff_sound(&body).ok_or_else(|| ApiError::bad_request(unknown))?;
+    store(&state, kind, body).await
+}
+
+async fn store(state: &AppState, kind: &'static str, bytes: Bytes) -> ApiResult<(StatusCode, Json<Value>)> {
+    // Naming files after their content means the same one is only ever stored once.
     let id: String = Sha256::digest(&bytes)[..16].iter().map(|byte| format!("{byte:02x}")).collect();
     let url = format!("{PICTURE_PATH}{id}");
     state
@@ -164,7 +202,7 @@ pub async fn show(State(state): State<AppState>, Path(id): Path<String>) -> ApiR
 /// Replace links to uploads by their stills, for viewers that cannot fetch or decode them.
 pub async fn inline(db: &Db, layout: &mut Layout) -> ApiResult<()> {
     let ids: Vec<Option<String>> =
-        layout.elements.iter().map(|element| element.url.strip_prefix(PICTURE_PATH).map(Into::into)).collect();
+        layout.pictures().map(|url| url.strip_prefix(PICTURE_PATH).map(Into::into)).collect();
     if ids.iter().all(Option::is_none) {
         return Ok(());
     }
@@ -177,10 +215,9 @@ pub async fn inline(db: &Db, layout: &mut Layout) -> ApiResult<()> {
             ids.into_iter().map(|id| id.map(&mut still).transpose()).collect::<rusqlite::Result<Vec<_>>>()
         })
         .await?;
-    for (element, still) in layout.elements.iter_mut().zip(stills) {
+    for (url, still) in layout.pictures().zip(stills) {
         if let Some(still) = still {
-            element.url =
-                still.map_or(String::new(), |png| format!("data:{PNG};base64,{}", BASE64_STANDARD.encode(png)));
+            *url = still.map_or(String::new(), |png| format!("data:{PNG};base64,{}", BASE64_STANDARD.encode(png)));
         }
     }
     Ok(())
@@ -211,6 +248,16 @@ mod tests {
         assert_eq!(sniff(b"\xef\xbb\xbf<?xml version='1.0'?>\n<!-- hi --><svg/>"), ready("image/svg+xml"));
         for bad in [&b""[..], b"<!doctype html><script>", b"%PDF-1.7", b"RIFF\x10\0\0\0WAVE"] {
             assert_eq!(sniff(bad), None);
+        }
+    }
+
+    #[test]
+    fn sounds_are_told_apart_from_pictures() {
+        assert_eq!(sniff_sound(b"RIFF\x10\0\0\0WAVEfmt "), Some("audio/wav"));
+        assert_eq!(sniff_sound(b"\xff\xfb\x90\x44"), Some("audio/mpeg"));
+        assert_eq!(sniff_sound(b"ID3\x04"), Some("audio/mpeg"));
+        for bad in [&b""[..], b"\xff\xd8\xff\xe0", b"RIFF\x10\0\0\0WEBP", b"<svg/>"] {
+            assert_eq!(sniff_sound(bad), None);
         }
     }
 
