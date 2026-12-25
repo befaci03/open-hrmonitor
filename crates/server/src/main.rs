@@ -1,11 +1,11 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
-use hrm_protocol::{DEFAULT_PORT, MDNS_SERVICE};
+use hrm_protocol::MDNS_SERVICE;
 use hrm_server::db::{self, Db};
-use hrm_server::{AppState, router, run_housekeeping};
+use hrm_server::{AppState, Options, network, router, run_housekeeping};
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use tokio::net::TcpListener;
 
@@ -13,8 +13,9 @@ use tokio::net::TcpListener;
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// Address to listen on. Watches need to reach it, so the default covers the whole network.
-    #[arg(long, env = "HRM_BIND", default_value_t = SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT)))]
+    /// Address to listen on, or just an IP or a port. Watches need to reach it, so the default covers
+    /// the whole network.
+    #[arg(long, env = "HRM_BIND", default_value = "0.0.0.0:7373", value_parser = network::parse_bind)]
     bind: SocketAddr,
 
     /// Where to keep the database. Defaults to the usual per-user data folder.
@@ -38,6 +39,9 @@ struct Cli {
 enum Command {
     /// Forget the account after a lost password. Devices, overlays and history are kept.
     ResetAccount,
+    /// Copy the database into a file, also while the server runs. Treat it like a password: it
+    /// holds your readings and widget links.
+    Backup { file: PathBuf },
 }
 
 #[tokio::main]
@@ -56,24 +60,45 @@ async fn main() -> anyhow::Result<()> {
             .data_dir()
             .to_owned(),
     };
+    let db_path = data_dir.join("hrmonitor.db");
+    if cli.command.is_some() && !db_path.exists() {
+        bail!("there is no database in {}. Pass the same --data-dir as to the server", data_dir.display());
+    }
     create_private_dir(&data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
-    let db = Db::open(&data_dir.join("hrmonitor.db"))
-        .with_context(|| format!("cannot open the database in {}", data_dir.display()))?;
+    let db = Db::open(&db_path).with_context(|| format!("cannot open the database in {}", data_dir.display()))?;
 
-    if let Some(Command::ResetAccount) = cli.command {
-        db.call(|db| db::reset_owner(db)).await.map_err(|error| anyhow::anyhow!(error.message))?;
-        println!("Account removed. Restart the server to get a new setup link.");
-        return Ok(());
+    match cli.command {
+        Some(Command::ResetAccount) => {
+            db.call(|db| db::reset_owner(db)).await.map_err(|error| anyhow::anyhow!(error.message))?;
+            println!("Account removed. Restart the server to get a new setup link.");
+            return Ok(());
+        }
+        Some(Command::Backup { file }) => {
+            db::backup(&db_path, &file).with_context(|| format!("cannot back up to {}", file.display()))?;
+            println!(
+                "Saved to {}. To restore it, stop the server and copy it to {}.",
+                file.display(),
+                db_path.display()
+            );
+            return Ok(());
+        }
+        None => {}
     }
 
-    let state = AppState::new(db, cli.behind_proxy).await?;
-    let listener = TcpListener::bind(cli.bind).await.with_context(|| format!("cannot listen on {}", cli.bind))?;
-    let port = listener.local_addr()?.port();
-    tracing::info!("listening on {}", listener.local_addr()?);
+    let listener = TcpListener::bind(cli.bind).await.with_context(|| {
+        format!("cannot listen on {}. Is the server already running? Pick another port with --bind", cli.bind)
+    })?;
+    let listen = listener.local_addr()?;
+    let port = listen.port();
+    let state = AppState::new(db, Options { listen, behind_proxy: cli.behind_proxy }).await?;
+    tracing::info!("listening on {listen}");
 
     match state.setup_token() {
         Some(token) => println!("\n  Create your account:  http://localhost:{port}/#setup={token}\n"),
         None => println!("\n  Dashboard:  http://localhost:{port}/\n"),
+    }
+    if let Some(address) = network::reachable_addresses(listen).first() {
+        println!("  From your watch and other devices:  {address}\n");
     }
 
     // Kept alive until shutdown; dropping the daemon stops the announcements.

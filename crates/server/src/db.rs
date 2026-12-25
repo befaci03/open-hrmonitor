@@ -268,6 +268,28 @@ pub fn owner(db: &Connection) -> rusqlite::Result<Option<(String, String)>> {
     db.query_row("SELECT username, password_hash FROM owner", [], |row| Ok((row.get(0)?, row.get(1)?))).optional()
 }
 
+/// Write a consistent copy, even while a server is using the database.
+pub fn backup(from: &Path, to: &Path) -> anyhow::Result<()> {
+    // Created here, because SQLite would let every user of this computer read it.
+    create_private_file(to)?;
+    let copied = Connection::open_with_flags(from, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|db| db.execute("VACUUM INTO ?1", [to.to_string_lossy()]));
+    if let Err(error) = copied {
+        let _ = std::fs::remove_file(to);
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+/// Create an empty file that only we can read. Fails when it already exists.
+fn create_private_file(path: &Path) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path).map(drop)
+}
+
 /// Returns false when an owner already exists.
 pub fn create_owner(db: &Connection, username: &str, password_hash: &str) -> rusqlite::Result<bool> {
     let inserted = db.execute(

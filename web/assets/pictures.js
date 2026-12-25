@@ -7,7 +7,7 @@ const ACCEPT = "image/png,image/jpeg,image/jxl,image/webp,image/avif,image/svg+x
 const STILL_SIZE = 288;
 
 /** Store a picture on the server and return its address. */
-async function upload(file) {
+export async function uploadPicture(file) {
   if (file.size > MAX_BYTES) throw new Error("That picture is too large. Keep it under 8 MB.");
   const { url } = await api.upload("POST", "/pictures", file);
   const still = await stillOf(url);
@@ -49,7 +49,7 @@ export function pictureFields({ label, url, onPick }) {
       if (!picture) return;
       file.disabled = true;
       try {
-        const address = await upload(picture);
+        const address = await uploadPicture(picture);
         if (root.isConnected) pick(address);
       } finally {
         file.disabled = false;

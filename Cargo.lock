@@ -864,6 +864,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "hrm-protocol",
+ "if-addrs",
  "jxl-oxide",
  "mdns-sd",
  "png",

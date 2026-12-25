@@ -105,6 +105,9 @@ export function confirmAction({ title, body, action }) {
   });
 }
 
+/** Whether the dashboard was opened on the computer that runs the server. */
+export const isLocalPage = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+
 /** Wrap an async action so that its failure ends up on screen. */
 export function guarded(action) {
   return async (...args) => {

@@ -153,8 +153,14 @@ function account() {
         h("button", { class: "button" }, "Change password"),
         // The server closes the live connection, which leads back to the sign-in page.
         h("button", { type: "button", class: "button button-quiet", onclick: guarded(() => api.post("/logout")) }, "Sign out"),
+        h("button", { type: "button", class: "button button-quiet", onclick: guarded(endOthers) }, "Sign out other browsers"),
       ),
     ),
   );
   return form;
+}
+
+async function endOthers() {
+  await api.post("/sessions/end-others");
+  toast("Other browsers were signed out.");
 }

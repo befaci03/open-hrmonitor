@@ -130,7 +130,7 @@ impl FromRequestParts<AppState> for ClientIp {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        if state.behind_proxy {
+        if state.options.behind_proxy {
             // Only the last entry was written by our own proxy; the client can forge the rest.
             let forwarded = parts
                 .headers
@@ -220,7 +220,7 @@ pub async fn create_session(state: &AppState) -> ApiResult<String> {
 }
 
 pub fn session_cookie(state: &AppState, token: &str, max_age_s: i64) -> String {
-    let secure = if state.behind_proxy { "; Secure" } else { "" };
+    let secure = if state.options.behind_proxy { "; Secure" } else { "" };
     format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age_s}{secure}")
 }
 

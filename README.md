@@ -102,13 +102,16 @@ reload. Single parts can be switched off with `-DHRM_BUILD_SERVER=OFF`, and like
 
 | Option | Environment | |
 | --- | --- | --- |
-| `--bind` | `HRM_BIND` | Address to listen on, `0.0.0.0:7373` by default |
+| `--bind` | `HRM_BIND` | Address, IP or port to listen on, `0.0.0.0:7373` by default |
 | `--data-dir` | `HRM_DATA_DIR` | Where the database lives |
 | `--behind-proxy` | `HRM_BEHIND_PROXY` | Set it behind an HTTPS reverse proxy, and only then |
 | `--no-mdns` | `HRM_NO_MDNS` | Do not announce the server on the network |
 
 Lost your password? Run `hrmonitor reset-account`, then start the server again for a new setup link.
 Devices, widgets and history are kept.
+
+`hrmonitor backup copy.db` saves everything into one file, also while the server runs. Keep it private:
+it holds your readings and widget links.
 
 If the watch does not find the server, allow TCP port 7373 (and UDP 5353 for automatic discovery) in
 the firewall of your computer.

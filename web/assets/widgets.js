@@ -1,9 +1,10 @@
 import { api } from "./api.js";
 import { CanvasEditor } from "./canvas-editor.js";
-import { confirmAction, debounce, field, guarded, h, segmented, select, toast } from "./dom.js";
+import { confirmAction, debounce, field, guarded, h, isLocalPage, segmented, select, toast } from "./dom.js";
 import { motionFields } from "./motion-fields.js";
 import { pictureFields } from "./pictures.js";
 import { WidgetView, zoneOf } from "./widget-view.js";
+import { exportWidget, importWidget } from "./widget-file.js";
 
 const MODES = [
   ["preset", "Default"],
@@ -43,11 +44,21 @@ function overview(main, context, widgets) {
     location.hash = `#/widgets/${widget.id}`;
   });
 
+  const file = h("input", { type: "file", accept: ".json,application/json", hidden: true });
+  file.addEventListener("change", guarded(async () => {
+    const [picked] = file.files;
+    file.value = "";
+    const widget = picked && await importWidget(picked);
+    if (widget) location.hash = `#/widgets/${widget.id}`;
+  }));
+
   main.append(
     h(
       "div",
       { class: "page-head" },
       h("h1", {}, "Widgets"),
+      file,
+      h("button", { class: "button", onclick: () => file.click() }, "Import"),
       h("button", { class: "button button-primary", onclick: create }, "New widget"),
     ),
     h("p", { class: "intro" }, "Show your heart rate in OBS, Streamlabs or any browser. Each widget has its own private link."),
@@ -185,10 +196,12 @@ function editor(main, context, widget, signal) {
   /** The visual editor changes the layout constantly; draw it without asking the server. */
   function layoutChanged(layout) {
     config.layout = layout;
+    markDirty();
+    if (!resolved) return refreshPreview(); // Someone was faster than the first answer.
+    previewTicket++; // An answer that is still on its way knows nothing of this change.
     resolved = { ...resolved, layout, code: null };
     view.setWidget(resolved);
     fitStage();
-    markDirty();
   }
 
   // Header
@@ -424,6 +437,25 @@ function editor(main, context, widget, signal) {
     location.hash = "#/widgets";
   });
 
+  const duplicate = guarded(async () => {
+    const copy = await api.post("/widgets", {
+      name: `${name.value.slice(0, 57)} (copy)`,
+      device_id: device.value ? Number(device.value) : null,
+      config,
+    });
+    location.hash = `#/widgets/${copy.id}`;
+    toast("This is the copy. It has links of its own.");
+  });
+  const otherComputer = h("p", { class: "hint", hidden: true });
+  if (isLocalPage()) {
+    guarded(async () => {
+      const { addresses: [address] } = await api.get("/network");
+      if (!address) return;
+      otherComputer.textContent = `This link works on this computer. If OBS runs on another one, replace ${location.host} with ${address}.`;
+      otherComputer.hidden = false;
+    })();
+  }
+
   main.append(
     h("div", { class: "page-head" }, h("a", { class: "back", href: "#/widgets", "aria-label": "Back to all widgets" }, "‹"), name, saveButton),
     modes,
@@ -455,6 +487,7 @@ function editor(main, context, widget, signal) {
         h("h2", {}, "Add it to your stream"),
         h("p", {}, "In OBS or Streamlabs, add a Browser source and paste this link. Anyone who has it can see your current heart rate, so do not show it on stream."),
         h("div", { class: "row" }, link, copyButton(() => link.value)),
+        otherComputer,
         h("p", { class: "hint" }, "For chat bots and text sources, add /bpm.txt or /bpm.json to the link."),
         h("h2", {}, "Trigger animations from other apps"),
         h("p", {}, "Animations set to “When another app triggers it” play whenever something opens this link with their event name at the end, like …/cheer. Streamer.bot, chat bots, home automation or a Stream Deck can all do that. Save the widget first."),
@@ -462,6 +495,8 @@ function editor(main, context, widget, signal) {
         h(
           "div",
           { class: "row" },
+          h("button", { type: "button", class: "button button-quiet", onclick: duplicate }, "Duplicate"),
+          h("button", { type: "button", class: "button button-quiet", onclick: guarded(() => exportWidget(name.value, config)) }, "Save to a file"),
           h("button", { type: "button", class: "button button-quiet", onclick: rotate }, "Create new links"),
           h("button", { type: "button", class: "button button-quiet", onclick: remove }, "Delete widget"),
         ),

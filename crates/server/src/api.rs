@@ -15,7 +15,7 @@ use crate::auth::{self, ClientIp, Session};
 use crate::db::{self, Device, History, Settings, Widget};
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Current, Event};
-use crate::{AppState, now_ms};
+use crate::{AppState, network, now_ms};
 
 const MAX_NAME: usize = 64;
 
@@ -148,6 +148,22 @@ pub async fn change_password(
         .await?;
     state.hub.send(Event::OtherSessionsEnded(session));
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sign out every other browser, for example after using a friend's computer.
+pub async fn end_other_sessions(State(state): State<AppState>, Session(session): Session) -> ApiResult<StatusCode> {
+    state.db.call(move |db| db.execute("DELETE FROM sessions WHERE token_hash <> ?1", [session])).await?;
+    state.hub.send(Event::OtherSessionsEnded(session));
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Which addresses devices and other computers can use.
+pub async fn network(State(state): State<AppState>, _: Session) -> Json<Value> {
+    let listen = state.options.listen;
+    Json(json!({
+        "addresses": network::reachable_addresses(listen),
+        "local_only": listen.ip().is_loopback() && !state.options.behind_proxy,
+    }))
 }
 
 // Settings

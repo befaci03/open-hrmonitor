@@ -4,9 +4,11 @@ pub mod auth;
 pub mod db;
 pub mod error;
 pub mod hub;
+pub mod network;
 pub mod pictures;
 pub mod ws;
 
+use std::net::{Ipv4Addr, SocketAddr};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -18,6 +20,21 @@ use axum::routing::{get, post, put};
 
 use crate::db::{Db, Settings};
 use crate::error::{ApiError, ApiResult};
+
+/// How the server was started.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// Where the server listens. Tells devices which address to use.
+    pub listen: SocketAddr,
+    /// Trust `X-Forwarded-For` and mark cookies as HTTPS-only.
+    pub behind_proxy: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { listen: SocketAddr::from((Ipv4Addr::LOCALHOST, hrm_protocol::DEFAULT_PORT)), behind_proxy: false }
+    }
+}
 
 /// Everything request handlers share. Cheap to clone.
 #[derive(Clone)]
@@ -31,8 +48,7 @@ pub struct Shared {
     pub logins: auth::LoginLimiter,
     /// Printed to the console on first run. Whoever can read it may create the account.
     pub setup_token: Mutex<Option<String>>,
-    /// Trust `X-Forwarded-For` and mark cookies as HTTPS-only.
-    pub behind_proxy: bool,
+    pub options: Options,
 }
 
 impl Deref for AppState {
@@ -44,7 +60,7 @@ impl Deref for AppState {
 }
 
 impl AppState {
-    pub async fn new(db: Db, behind_proxy: bool) -> anyhow::Result<Self> {
+    pub async fn new(db: Db, options: Options) -> anyhow::Result<Self> {
         let (settings, has_owner) = db
             .call(|db| Ok((db::load_settings(db)?, db::owner(db)?.is_some())))
             .await
@@ -58,7 +74,7 @@ impl AppState {
             pairing: auth::Pairing::default(),
             logins: auth::LoginLimiter::default(),
             setup_token: Mutex::new((!has_owner).then(auth::random_token)),
-            behind_proxy,
+            options,
         })))
     }
 
@@ -92,6 +108,8 @@ pub fn router(state: AppState) -> Router {
         .route("/login", post(api::login))
         .route("/logout", post(api::logout))
         .route("/password", post(api::change_password))
+        .route("/sessions/end-others", post(api::end_other_sessions))
+        .route("/network", get(api::network))
         .route("/settings", get(api::get_settings).put(api::put_settings))
         .route("/pairing", post(api::start_pairing).delete(api::cancel_pairing))
         .route("/devices", get(api::list_devices))

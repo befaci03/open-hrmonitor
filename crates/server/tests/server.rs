@@ -4,8 +4,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use hrm_server::db::Db;
-use hrm_server::{AppState, router};
+use hrm_server::db::{self, Db};
+use hrm_server::{AppState, Options, router};
 use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
@@ -56,7 +56,7 @@ impl Server {
     /// A fresh server without an account.
     async fn blank() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(Db::open(&dir.path().join("test.db")).unwrap(), false).await.unwrap();
+        let state = AppState::new(Db::open(&dir.path().join("test.db")).unwrap(), Options::default()).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let service = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
@@ -169,6 +169,8 @@ async fn private_endpoints_refuse_strangers() {
         (Method::DELETE, "/api/devices/1"),
         (Method::POST, "/api/widgets/1/rotate"),
         (Method::POST, "/api/logout"),
+        (Method::POST, "/api/sessions/end-others"),
+        (Method::GET, "/api/network"),
     ];
     let cookie = server.cookie.take();
     for (method, path) in endpoints.clone() {
@@ -497,4 +499,39 @@ async fn other_apps_can_trigger_animations_of_one_widget() {
 
     server.call(Method::PUT, &format!("/api/widgets/{}", other["id"]), json!({ "name": "Other" })).await;
     assert_eq!(bystander.next().await.unwrap()["type"], "config", "events of one widget reached another");
+}
+
+#[tokio::test]
+async fn other_browsers_can_be_signed_out() {
+    let server = Server::ready().await;
+    let body = json!({ "username": "yuki", "password": PASSWORD });
+    let other = session_cookie(&server.call(Method::POST, "/api/login", body).await);
+    let origin = Some(server.url(""));
+    let mut open = server.dashboard(Some(&other), origin.clone()).await.unwrap();
+    open.next_of("idle").await;
+
+    let response = server.call(Method::POST, "/api/sessions/end-others", Value::Null).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(open.next_of("error").await["code"], "unauthorized");
+    assert!(server.dashboard(Some(&other), origin).await.is_err());
+    assert!(server.get("/api/settings").await["zones"].is_object(), "we stay signed in");
+}
+
+#[tokio::test]
+async fn backups_are_complete_private_and_never_overwrite() {
+    let server = Server::ready().await;
+    let widget = server.call(Method::POST, "/api/widgets", json!({ "name": "w", "device_id": null })).await;
+    let token = widget.json::<Value>().await.unwrap()["token"].as_str().unwrap().to_owned();
+
+    let from = server._dir.path().join("test.db");
+    let to = server._dir.path().join("copy.db");
+    db::backup(&from, &to).unwrap();
+    assert!(db::backup(&from, &to).is_err());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&to).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let copy = Db::open(&to).unwrap();
+    assert!(copy.call(move |db| db::widget_by_token(db, &token)).await.unwrap().is_some());
 }

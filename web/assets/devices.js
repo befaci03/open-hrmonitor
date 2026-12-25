@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { confirmAction, guarded, h, toast } from "./dom.js";
+import { confirmAction, guarded, h, isLocalPage, toast } from "./dom.js";
 import { ago } from "./live.js";
 
 const KINDS = {
@@ -83,9 +83,11 @@ async function pair(context) {
   const deadline = Date.now() + lifetime * 1000;
   const countdown = h("p", { class: "pair-time" });
   const controller = new AbortController();
-  const address = ["localhost", "127.0.0.1"].includes(location.hostname)
-    ? "the address of this computer on your network"
-    : location.host;
+  const { addresses, local_only: localOnly } = await api.get("/network");
+  // The dashboard may be open on the server itself, where "localhost" is of no use to a watch.
+  const address = !isLocalPage()
+    ? (location.protocol === "https:" ? location.origin : location.host)
+    : addresses[0] ?? "the address of this computer on your network";
 
   const dialog = h(
     "dialog",
@@ -93,7 +95,10 @@ async function pair(context) {
     h("h2", {}, "Type this code on your device"),
     h("p", { class: "pair-code", "aria-label": [...code].join(" ") }, `${code.slice(0, 3)} ${code.slice(3)}`),
     countdown,
-    h("p", {}, `The app usually finds this server by itself. If it does not, enter ${address}.`),
+    localOnly
+      ? h("p", { class: "problem" }, "Devices cannot reach this server: it only listens on this computer. Start it without --bind to change that.")
+      : h("p", {}, "The app usually finds this server by itself. If it does not, enter ", h("strong", { class: "address" }, address), "."),
+    !localOnly && addresses.length > 1 && isLocalPage() && h("p", { class: "hint" }, `If that does not work, try ${addresses.slice(1, 4).join(" or ")}.`),
     h("form", { method: "dialog", class: "row row-end" }, h("button", { class: "button" }, "Cancel")),
   );
 

@@ -188,6 +188,13 @@ export class CanvasEditor {
     element.size = Math.max(4, element.size);
     element.x = round((width - element.w) / 2);
     element.y = round((height - element.h) / 2);
+    // Step aside until the spot is free, or new elements would pile up on top of each other.
+    const step = round(Math.max(8, Math.min(width, height) / 12));
+    const taken = ({ x, y }) => Math.abs(x - element.x) < step / 2 && Math.abs(y - element.y) < step / 2;
+    while (this.#layout.elements.some(taken) && element.x + step < width && element.y + step < height) {
+      element.x = round(element.x + step);
+      element.y = round(element.y + step);
+    }
     this.#apply({ ...this.#layout, elements: [...this.#layout.elements, element] });
     this.#select(this.#layout.elements.length - 1);
   }

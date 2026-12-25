@@ -10,6 +10,12 @@ Two shortcuts for bots and text sources:
 - `<widget link>/bpm.txt`: just the number, or nothing when offline
 - `<widget link>/bpm.json`: the whole reading, or `{"bpm": null}` when offline
 
+## Copy, move and share
+
+**Duplicate** makes a copy with links of its own. **Save to a file** stores the design and its uploaded
+pictures, but never the links, so you can share the file or **Import** it on another server. Widgets
+with code can send your heart rate elsewhere, so only import those from people you trust.
+
 ## Size
 
 In **Default** mode, enter a width and height. 0 lets the style decide. In **Custom** mode, drag the
