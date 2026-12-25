@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { chartReader, drawChart, nearest, pointsOf, spanOf, roundTimes, timeOf, zoneShare } from "./chart.js";
 import { confirmAction, guarded, h, toast } from "./dom.js";
+import { locale, plural, t } from "./i18n.js";
 
 const COLORS = ["--pen", "--focus", "--good", "--warn"];
 /** Shorter ones are mostly somebody trying on the watch. */
@@ -12,8 +13,8 @@ let picked = [];
 const keyOf = ({ device_id: device, from }) => `${device}-${from}`;
 const measured = (summary) => summary.zones_ms.reduce((sum, ms) => sum + ms, 0);
 const round = (value) => (value === null || value === undefined ? "--" : Math.round(value));
-const longDate = (date) => date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-const shortDate = (ts) => new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const longDate = (date) => date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const shortDate = (ts) => new Date(ts).toLocaleDateString(locale, { day: "numeric", month: "short" });
 const isoOf = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
 /** Days are counted with the calendar, because not all of them have 24 hours. */
 const plusDays = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
@@ -31,8 +32,8 @@ export function dataPage(main, context, [asked], signal) {
   const { settings } = context;
 
   const title = h("h2", { "aria-live": "polite" });
-  const previous = h("button", { type: "button", class: "button button-small", "aria-label": "Previous month", onclick: () => turn(-1) }, "‹");
-  const next = h("button", { type: "button", class: "button button-small", "aria-label": "Next month", onclick: () => turn(1) }, "›");
+  const previous = h("button", { type: "button", class: "button button-small", "aria-label": t("Previous month"), onclick: () => turn(-1) }, "‹");
+  const next = h("button", { type: "button", class: "button button-small", "aria-label": t("Next month"), onclick: () => turn(1) }, "›");
   const total = h("dl", { class: "stats" });
   const calendar = h("div", { class: "calendar" });
   const note = h("p", { class: "hint" });
@@ -40,12 +41,12 @@ export function dataPage(main, context, [asked], signal) {
   const dayStats = h("dl", { class: "stats" });
   const dayZones = h("div", { class: "zone-share" });
   const list = h("ul", { class: "sessions" });
-  const nothing = h("p", { class: "intro", hidden: true }, "Nothing was measured on this day.");
+  const nothing = h("p", { class: "intro", hidden: true }, t("Nothing was measured on this day."));
   const dayChart = chart();
   const duel = h("section", { class: "data-compare" });
 
   main.append(
-    h("h1", {}, "Data"),
+    h("h1", {}, t("Data")),
     h(
       "section",
       { class: "data-month" },
@@ -65,7 +66,7 @@ export function dataPage(main, context, [asked], signal) {
   const showMonth = guarded(async () => {
     const asked = month;
     const today = plusDays(new Date(), 0);
-    title.textContent = month.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    title.textContent = month.toLocaleDateString(locale, { month: "long", year: "numeric" });
     next.disabled = new Date(month.getFullYear(), month.getMonth() + 1, 1) > today;
     const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
     const starts = Array.from({ length: count + 1 }, (_, index) => plusDays(month, index).getTime());
@@ -75,7 +76,7 @@ export function dataPage(main, context, [asked], signal) {
     const used = days.filter((one) => one.readings);
     const low = Math.min(...used.map((one) => one.min)) - 5;
     const high = Math.max(...used.map((one) => one.max)) + 5;
-    const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const names = [t("Mon"), t("Tue"), t("Wed"), t("Thu"), t("Fri"), t("Sat"), t("Sun")];
     if (settings.week_starts_sunday) names.unshift(names.pop());
     const offset = (month.getDay() + (settings.week_starts_sunday ? 0 : 6)) % 7;
     calendar.replaceChildren(
@@ -87,14 +88,14 @@ export function dataPage(main, context, [asked], signal) {
 
     const readings = used.reduce((sum, one) => sum + one.readings, 0);
     total.replaceChildren(...stats(used.length ? [
-      ["Lowest", Math.min(...used.map((one) => one.min))],
-      ["Average", Math.round(used.reduce((sum, one) => sum + one.avg * one.readings, 0) / readings)],
-      ["Highest", Math.max(...used.map((one) => one.max))],
-      ["Measured", spanOf(used.reduce((sum, one) => sum + measured(one), 0))],
+      [t("Lowest"), Math.min(...used.map((one) => one.min))],
+      [t("Average"), Math.round(used.reduce((sum, one) => sum + one.avg * one.readings, 0) / readings)],
+      [t("Highest"), Math.max(...used.map((one) => one.max))],
+      [t("Measured"), spanOf(used.reduce((sum, one) => sum + measured(one), 0))],
     ] : []));
     const keeps = settings.retention_days;
     const isCut = keeps > 0 && month < plusDays(today, -keeps);
-    note.replaceChildren(...(isCut ? [`Readings are deleted after ${keeps} days. `, h("a", { href: "#/settings" }, "Keep them longer")] : []));
+    note.replaceChildren(...(isCut ? [plural(keeps, "Readings are deleted after {0} day.", "Readings are deleted after {0} days."), " ", h("a", { href: "#/settings" }, t("Keep them longer"))] : []));
   });
 
   /** A day with the range of its heart rate, on the same scale as the rest of the month. */
@@ -110,7 +111,7 @@ export function dataPage(main, context, [asked], signal) {
       middle.style.bottom = `${((summary.avg - summary.min) / Math.max(1, summary.max - summary.min)) * 100}%`;
       range.append(middle);
     }
-    const spoken = has ? `average ${round(summary.avg)}, from ${summary.min} to ${summary.max} BPM` : "nothing measured";
+    const spoken = has ? t`average ${round(summary.avg)}, from ${summary.min} to ${summary.max} BPM` : t("nothing measured");
     return h(
       "button",
       {
@@ -123,7 +124,7 @@ export function dataPage(main, context, [asked], signal) {
       },
       h("span", { class: "day-number" }, date.getDate()),
       has && h("span", { class: "day-scale" }, range),
-      has && h("span", { class: "day-text" }, h("b", {}, round(summary.avg)), h("small", {}, `${summary.min} to ${summary.max}`)),
+      has && h("span", { class: "day-text" }, h("b", {}, round(summary.avg)), h("small", {}, t`${summary.min} to ${summary.max}`)),
     );
   }
 
@@ -150,7 +151,7 @@ export function dataPage(main, context, [asked], signal) {
     const has = summary.readings > 0;
     nothing.hidden = has;
     dayChart.element.hidden = !has;
-    dayStats.replaceChildren(...stats(has ? [["Lowest", summary.min], ["Average", round(summary.avg)], ["Highest", summary.max], ["Measured", spanOf(measured(summary))]] : []));
+    dayStats.replaceChildren(...stats(has ? [[t("Lowest"), summary.min], [t("Average"), round(summary.avg)], [t("Highest"), summary.max], [t("Measured"), spanOf(measured(summary))]] : []));
     dayZones.replaceChildren(...zoneShare(summary.zones_ms, settings.zones, (ms) => spanOf(ms)));
     paintSessions();
     if (!has) return;
@@ -176,26 +177,26 @@ export function dataPage(main, context, [asked], signal) {
         "aria-pressed": String(isPicked),
         onclick: () => {
           if (isPicked) picked = picked.filter((one) => keyOf(one) !== key);
-          else if (picked.length === COLORS.length) return toast(`You can compare up to ${COLORS.length} sessions.`, "error");
+          else if (picked.length === COLORS.length) return toast(t`You can compare up to ${COLORS.length} sessions.`, "error");
           else picked = [...picked, session];
           paintSessions();
           showDuel();
         },
-      }, isPicked ? "Comparing" : "Compare");
+      }, isPicked ? t("Comparing") : t("Compare"));
       const query = `device_id=${session.device_id}&from=${session.from}&to=${session.to}`;
       return h(
         "li",
         {},
-        h("strong", {}, `${timeOf(session.from, settings)} to ${timeOf(session.to, settings)}`),
+        h("strong", {}, t`${timeOf(session.from, settings)} to ${timeOf(session.to, settings)}`),
         h("span", {}, spanOf(session.to - session.from)),
-        h("span", {}, `${session.min} to ${session.max} BPM, average ${round(session.avg)}`),
+        h("span", {}, t`${session.min} to ${session.max} BPM, average ${round(session.avg)}`),
         h("span", { class: "session-device" }, context.deviceName(session.device_id)),
         h(
           "span",
           { class: "row" },
           compare,
-          h("a", { class: "button button-small", href: `/api/export.csv?${query}`, download: "", "aria-label": `Download the session of ${timeOf(session.from, settings)} as CSV` }, "CSV"),
-          h("button", { type: "button", class: "button button-small button-quiet", onclick: () => remove(session, query) }, "Delete"),
+          h("a", { class: "button button-small", href: `/api/export.csv?${query}`, download: "", "aria-label": t`Download the session of ${timeOf(session.from, settings)} as CSV` }, "CSV"),
+          h("button", { type: "button", class: "button button-small button-quiet", onclick: () => remove(session, query) }, t("Delete")),
         ),
       );
     }));
@@ -203,14 +204,14 @@ export function dataPage(main, context, [asked], signal) {
 
   const remove = guarded(async (session, query) => {
     const sure = await confirmAction({
-      title: "Delete this session?",
-      body: `The readings from ${timeOf(session.from, settings)} to ${timeOf(session.to, settings)} are removed for good.`,
-      action: "Delete session",
+      title: t("Delete this session?"),
+      body: t`The readings from ${timeOf(session.from, settings)} to ${timeOf(session.to, settings)} are removed for good.`,
+      action: t("Delete session"),
     });
     if (!sure) return;
     await api.delete(`/measurements?${query}`);
     picked = picked.filter((one) => keyOf(one) !== keyOf(session));
-    toast("Session deleted.");
+    toast(t("Session deleted."));
     showMonth();
     showDay();
     showDuel();
@@ -227,10 +228,10 @@ export function dataPage(main, context, [asked], signal) {
       picked = [];
       paintSessions();
       showDuel();
-    } }, "Clear");
-    const head = h("div", { class: "month-head" }, h("h2", {}, "Comparison"), clear);
+    } }, t("Clear"));
+    const head = h("div", { class: "month-head" }, h("h2", {}, t("Comparison")), clear);
     if (picked.length === 1) {
-      duel.replaceChildren(head, h("p", { class: "intro" }, "Pick another session, from this day or any other."));
+      duel.replaceChildren(head, h("p", { class: "intro" }, t("Pick another session, from this day or any other.")));
       return;
     }
     const results = await Promise.all(picked.map(({ device_id: device, from, to }) => api.get(`/history?from=${from}&to=${to}&device_id=${device}`)));
@@ -256,11 +257,11 @@ export function dataPage(main, context, [asked], signal) {
     const difference = (value, first) => (value === first ? "" : ` (${value > first ? "+" : "−"}${Math.abs(value - first)})`);
     const compared = (pick) => (one, index) => `${pick(one)}${index ? difference(pick(one), pick(all[0])) : ""}`;
     const rows = [
-      ["Device", (one) => context.deviceName(one.device_id)],
-      ["Length", (one) => spanOf(one.to - one.from)],
-      ["Lowest", compared((one) => one.min)],
-      ["Average", compared((one) => round(one.avg))],
-      ["Highest", compared((one) => one.max)],
+      [t("Device"), (one) => context.deviceName(one.device_id)],
+      [t("Length"), (one) => spanOf(one.to - one.from)],
+      [t("Lowest"), compared((one) => one.min)],
+      [t("Average"), compared((one) => round(one.avg))],
+      [t("Highest"), compared((one) => one.max)],
       ...names.map((name, index) => [name, (one) => (one.zones_ms[index] ? spanOf(one.zones_ms[index]) : "--")]),
     ];
     const heading = (one, index) => {
@@ -282,7 +283,7 @@ export function dataPage(main, context, [asked], signal) {
 
   /** A chart that keeps itself drawn. */
   function chart() {
-    const canvas = h("canvas", { class: "chart", role: "img", "aria-label": "Heart rate over time" });
+    const canvas = h("canvas", { class: "chart", role: "img", "aria-label": t("Heart rate over time") });
     let shown;
     let scale;
     const draw = () => {

@@ -1,18 +1,20 @@
 import { h } from "./dom.js";
+import { locale, t } from "./i18n.js";
 
 /** Time of day and dates, the way the settings ask for them. */
 export function timeOf(ts, settings, options = { hour: "2-digit", minute: "2-digit" }) {
-  return new Date(ts).toLocaleTimeString("en-GB", { ...options, hour12: settings.clock_12h });
+  return new Date(ts).toLocaleTimeString(locale, { ...options, hour12: settings.clock_12h });
 }
 
 /** 95 seconds as "1 min 35 s". The larger the span, the coarser the text. */
 export function spanOf(ms) {
   const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds} s`;
-  if (seconds < 600 && seconds % 60) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  if (seconds < 60) return t`${seconds} s`;
+  if (seconds < 600 && seconds % 60) return t`${Math.floor(seconds / 60)} min ${seconds % 60} s`;
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+  if (minutes < 60) return t`${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 ? t`${hours} h ${minutes % 60} min` : t`${hours} h`;
 }
 
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720].map((minutes) => minutes * 60_000);
@@ -175,7 +177,7 @@ export function nearest(points, ts, reach) {
 export function zoneShare(amounts, zones, text) {
   const total = amounts.reduce((sum, amount) => sum + amount, 0);
   if (!total) return [];
-  const bar = h("div", { class: "zone-bar", role: "img", "aria-label": "Share of each effort zone" });
+  const bar = h("div", { class: "zone-bar", role: "img", "aria-label": t("Share of each effort zone") });
   const legend = h("ul", { class: "zone-legend" });
   amounts.forEach((amount, index) => {
     const segment = h("span");

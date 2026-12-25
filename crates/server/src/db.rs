@@ -186,6 +186,8 @@ pub struct Settings {
     /// Color of the dashboard, such as `#cf1f3c`. The usual red when empty.
     pub accent: String,
     pub clock_12h: bool,
+    /// Such as `en` or `pt-BR`.
+    pub language: String,
     pub week_starts_sunday: bool,
 }
 
@@ -205,6 +207,7 @@ impl Default for Settings {
             session_break_minutes: 5,
             accent: String::new(),
             clock_12h: false,
+            language: "en".into(),
             week_starts_sunday: false,
         }
     }
@@ -235,6 +238,12 @@ impl Settings {
         let is_color = |text: &str| {
             text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
         };
+        // It becomes part of a file name.
+        if !(2..=12).contains(&self.language.len())
+            || !self.language.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return Err("That is not a language.");
+        }
         if !self.accent.is_empty() && !is_color(&self.accent) {
             return Err("The accent has to be a color such as #cf1f3c.");
         }

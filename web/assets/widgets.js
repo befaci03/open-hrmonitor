@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { CanvasEditor } from "./canvas-editor.js";
 import { confirmAction, debounce, field, guarded, h, isLocalPage, segmented, select, toast } from "./dom.js";
 import { controls, more } from "./controls.js";
+import { t } from "./i18n.js";
 import { motionFields } from "./motion-fields.js";
 import { backgroundFields, gradientFields } from "./paint-fields.js";
 import { pictureFields } from "./pictures.js";
@@ -11,26 +12,26 @@ import { WidgetView, zoneOf } from "./widget-view.js";
 import { exportWidget, importWidget } from "./widget-file.js";
 
 const MODES = [
-  ["preset", "Default"],
-  ["custom", "Custom"],
-  ["code", "Custom with code"],
+  ["preset", t("Default")],
+  ["custom", t("Custom")],
+  ["code", t("Custom with code")],
 ];
 
 const STYLES = [
-  ["pulse", "Beating heart"],
-  ["minimal", "Number only"],
-  ["trace", "Line chart"],
-  ["ring", "Ring gauge"],
-  ["zones", "Effort zones"],
-  ["stats", "Low, average, high"],
-  ["speedo", "Speedometer"],
-  ["filling", "Heart that fills up"],
-  ["counter", "Rolling digits"],
-  ["monitor", "Hospital monitor"],
-  ["ripple", "Ripples"],
-  ["lamps", "Row of lamps"],
-  ["hearts", "Floating hearts"],
-  ["card", "Card"],
+  ["pulse", t("Beating heart")],
+  ["minimal", t("Number only")],
+  ["trace", t("Line chart")],
+  ["ring", t("Ring gauge")],
+  ["zones", t("Effort zones")],
+  ["stats", t("Low, average, high")],
+  ["speedo", t("Speedometer")],
+  ["filling", t("Heart that fills up")],
+  ["counter", t("Rolling digits")],
+  ["monitor", t("Hospital monitor")],
+  ["ripple", t("Ripples")],
+  ["lamps", t("Row of lamps")],
+  ["hearts", t("Floating hearts")],
+  ["card", t("Card")],
 ];
 /** Looks with a heart that can be replaced and animated. */
 const WITH_HEART = ["pulse", "stats", "filling", "card"];
@@ -70,12 +71,12 @@ function overview(main, context, widgets) {
     h(
       "div",
       { class: "page-head" },
-      h("h1", {}, "Widgets"),
+      h("h1", {}, t("Widgets")),
       file,
-      h("button", { class: "button", onclick: () => file.click() }, "Import"),
-      h("button", { class: "button button-primary", onclick: create }, "New widget"),
+      h("button", { class: "button", onclick: () => file.click() }, t("Import")),
+      h("button", { class: "button button-primary", onclick: create }, t("New widget")),
     ),
-    h("p", { class: "intro" }, "Show your heart rate in OBS, Streamlabs or any browser. Each widget has its own private link."),
+    h("p", { class: "intro" }, t("Show your heart rate in OBS, Streamlabs or any browser. Each widget has its own private link.")),
     h(
       "ul",
       { class: "cards" },
@@ -92,10 +93,10 @@ function overview(main, context, widgets) {
           { class: "card widget-card" },
           stage,
           h("h2", {}, h("a", { href: `#/widgets/${widget.id}` }, widget.name)),
-          h("div", { class: "row" }, h("a", { class: "button", href: `#/widgets/${widget.id}` }, "Edit"), copyButton(() => linkOf(widget))),
+          h("div", { class: "row" }, h("a", { class: "button", href: `#/widgets/${widget.id}` }, t("Edit")), copyButton(() => linkOf(widget))),
         );
       }),
-      !widgets.length && h("li", { class: "empty" }, "No widgets yet. Create one and drop its link into OBS."),
+      !widgets.length && h("li", { class: "empty" }, t("No widgets yet. Create one and drop its link into OBS.")),
     ),
   );
   return views;
@@ -115,11 +116,11 @@ function copyButton(text) {
         area.select();
         const copied = document.execCommand("copy");
         area.remove();
-        if (!copied) throw new Error("Copying was blocked. Select the link and copy it by hand.");
+        if (!copied) throw new Error(t("Copying was blocked. Select the link and copy it by hand."));
       }
-      toast("Link copied.");
+      toast(t("Link copied."));
     }),
-  }, "Copy link");
+  }, t("Copy link"));
 }
 
 /** Made-up readings around a chosen heart rate, so previews look alive without a watch. */
@@ -150,7 +151,7 @@ function editor(main, context, widget, signal) {
   let hearing = false;
   const view = new WidgetView(stage, {
     onCodeError: (message) => {
-      codeProblem.textContent = `Your code reported: ${message}`;
+      codeProblem.textContent = t`Your code reported: ${message}`;
     },
     onMoment: (cue, name) => {
       if (!hearing) return;
@@ -161,7 +162,7 @@ function editor(main, context, widget, signal) {
   let previewBpm = 128;
   let useLive = false;
 
-  const slider = h("input", { type: "range", min: 40, max: 220, value: previewBpm, "aria-label": "Sample heart rate" });
+  const slider = h("input", { type: "range", min: 40, max: 220, value: previewBpm, "aria-label": t("Sample heart rate") });
   const sliderValue = h("output", {}, `${previewBpm} BPM`);
   slider.addEventListener("input", () => {
     previewBpm = Number(slider.value);
@@ -219,8 +220,8 @@ function editor(main, context, widget, signal) {
     frame.style.setProperty("--ratio", `${width} / ${height}`);
     frame.style.setProperty("--ratio-number", width / height);
     size.textContent = config.mode === "code"
-      ? `In OBS, set the browser source to ${width} × ${height}. Your code gets exactly that much room.`
-      : `In OBS, set the browser source to ${width} × ${height}, or any size with the same proportions.`;
+      ? t`In OBS, set the browser source to ${width} × ${height}. Your code gets exactly that much room.`
+      : t`In OBS, set the browser source to ${width} × ${height}, or any size with the same proportions.`;
   }
 
   /** The visual editor changes the layout constantly; draw it without asking the server. */
@@ -236,10 +237,10 @@ function editor(main, context, widget, signal) {
 
   // Header
 
-  const name = h("input", { class: "quiet-input title-input", value: widget.name, maxLength: 64, "aria-label": "Widget name" });
-  const saveButton = h("button", { class: "button button-primary", onclick: guarded(save) }, "Save");
+  const name = h("input", { class: "quiet-input title-input", value: widget.name, maxLength: 64, "aria-label": t("Widget name") });
+  const saveButton = h("button", { class: "button button-primary", onclick: guarded(save) }, t("Save"));
   const device = select(
-    [["", "Any device"], ...context.devices.map((item) => [item.id, item.name])],
+    [["", t("Any device")], ...context.devices.map((item) => [item.id, item.name])],
     widget.device_id ?? "",
   );
   name.addEventListener("input", markDirty);
@@ -250,7 +251,7 @@ function editor(main, context, widget, signal) {
 
   function markDirty() {
     saveButton.disabled = !isDirty();
-    saveButton.textContent = saveButton.disabled ? "Saved" : "Save";
+    saveButton.textContent = saveButton.disabled ? t("Saved") : t("Save");
   }
 
   async function save() {
@@ -258,7 +259,7 @@ function editor(main, context, widget, signal) {
     await api.put(`/widgets/${widget.id}`, { name: name.value, device_id: device.value ? Number(device.value) : null, config });
     saved = snapshot;
     markDirty();
-    toast("Saved. Open widgets are already up to date.");
+    toast(t("Saved. Open widgets are already up to date."));
   }
 
   function changed() {
@@ -276,7 +277,7 @@ function editor(main, context, widget, signal) {
   const bar = h("div", { class: "editor-bar" });
   // Only for looking. What gets saved is the background in the panel, and calling both a background
   // made people think that this one was theirs to keep.
-  const backdrop = segmented("Preview in front of", [["dark", "Dark"], ["light", "Bright"], ["checks", "Nothing"]], "dark", (picked) => {
+  const backdrop = segmented(t("Preview in front of"), [["dark", t("Dark")], ["light", t("Bright")], ["checks", t("Nothing")]], "dark", (picked) => {
     frame.className = `stage backdrop-${picked}`;
   });
 
@@ -315,7 +316,7 @@ function editor(main, context, widget, signal) {
   const onTry = (name) => view.trigger(name);
   /** Width or height in pixels, where empty means automatic. */
   function side(target, key, automatic) {
-    const input = h("input", { type: "number", min: 16, max: 3840, value: target[key] || "", placeholder: automatic ? "Auto" : "", required: !automatic });
+    const input = h("input", { type: "number", min: 16, max: 3840, value: target[key] || "", placeholder: automatic ? t("Auto") : "", required: !automatic });
     input.addEventListener("input", () => {
       if (!input.checkValidity()) return;
       target[key] = Math.round(Number(input.value));
@@ -323,7 +324,7 @@ function editor(main, context, widget, signal) {
     });
     return input;
   }
-  const sizeFields = (target, automatic) => h("div", { class: "pair-fields" }, field("Width", side(target, "width", automatic)), field("Height", side(target, "height", automatic)));
+  const sizeFields = (target, automatic) => h("div", { class: "pair-fields" }, field(t("Width"), side(target, "width", automatic)), field(t("Height"), side(target, "height", automatic)));
 
   const toggle = (target, key) => bind(target, key, h("input", { type: "checkbox" }));
 
@@ -352,11 +353,11 @@ function editor(main, context, widget, signal) {
       drawThumbs();
     };
     const make = controls({ read: () => preset, write });
-    const styles = h("div", { class: "style-picker", role: "group", "aria-label": "Look" });
+    const styles = h("div", { class: "style-picker", role: "group", "aria-label": t("Look") });
     const heartFields = h(
       "div",
       { class: "field-group" },
-      pictureFields({ label: "Your own heart picture", url: preset.heart_image, onPick: (url) => {
+      pictureFields({ label: t("Your own heart picture"), url: preset.heart_image, onPick: (url) => {
         preset.heart_image = url;
         changed();
       } }),
@@ -382,26 +383,26 @@ function editor(main, context, widget, signal) {
     drawThumbs();
 
     panel.append(
-      h("h2", {}, "Look"),
+      h("h2", {}, t("Look")),
       styles,
       sizeFields(preset, true),
       heartFields,
-      make.text("Label", "label", { maxLength: 32, hint: "Leave empty to hide it." }),
-      make.color("Text color", "text_color"),
+      make.text(t("Label"), "label", { maxLength: 32, hint: t("Leave empty to hide it.") }),
+      make.color(t("Text color"), "text_color"),
       gradientFields({
         gradient: preset.gradient,
         onChange: (gradient) => write({ gradient }),
-        plain: () => make.color("Accent color", "accent_color"),
+        plain: () => make.color(t("Accent color"), "accent_color"),
       }),
-      make.toggle("Accent follows the effort zone", "zone_colors"),
-      make.toggle("Shadow", "shadow", "Keeps the text readable over bright scenes."),
-      more("Letters", "letters",
-        make.text("Font", "font", { maxLength: 64, pattern: "[\\p{L}\\p{N} _\\-]*", hint: "Archivo is built in. Other fonts must be installed on the computer that runs OBS." }),
-        make.slider("Weight of the number", "weight", { min: 100, max: 900, step: 10, unit: "" }),
-        make.slider("Width of the number", "stretch", { min: 62, max: 125 }),
-        make.slider("Outline", "outline", { max: 30 }),
-        make.color("Outline color", "outline_color")),
-      h("h2", {}, "Background"),
+      make.toggle(t("Accent follows the effort zone"), "zone_colors"),
+      make.toggle(t("Shadow"), "shadow", t("Keeps the text readable over bright scenes.")),
+      more(t("Letters"), "letters",
+        make.text(t("Font"), "font", { maxLength: 64, pattern: "[\\p{L}\\p{N} _\\-]*", hint: t("Archivo is built in. Other fonts must be installed on the computer that runs OBS.") }),
+        make.slider(t("Weight of the number"), "weight", { min: 100, max: 900, step: 10, unit: "" }),
+        make.slider(t("Width of the number"), "stretch", { min: 62, max: 125 }),
+        make.slider(t("Outline"), "outline", { max: 30 }),
+        make.color(t("Outline color"), "outline_color")),
+      h("h2", {}, t("Background")),
       backgroundFields({ background: preset.background, onChange: (background) => write({ background }) }),
       h("button", {
         type: "button",
@@ -410,9 +411,9 @@ function editor(main, context, widget, signal) {
           const start = await api.post("/widgets/preview", config);
           if (config.layout.elements.length && isLayoutTouched()) {
             const sure = await confirmAction({
-              title: "Replace your custom design?",
-              body: "The Custom tab already holds a design. Starting from this look overwrites it.",
-              action: "Replace it",
+              title: t("Replace your custom design?"),
+              body: t("The Custom tab already holds a design. Starting from this look overwrites it."),
+              action: t("Replace it"),
             });
             if (!sure) return;
           }
@@ -420,7 +421,7 @@ function editor(main, context, widget, signal) {
           modes.pick("custom");
           setMode("custom");
         }),
-      }, "Customize this look"),
+      }, t("Customize this look")),
     );
   }
 
@@ -431,12 +432,12 @@ function editor(main, context, widget, signal) {
 
   function codePanel() {
     const { code } = config;
-    const area = h("textarea", { class: "code", spellcheck: false, autocapitalize: "off", "aria-label": "Code" });
+    const area = h("textarea", { class: "code", spellcheck: false, autocapitalize: "off", "aria-label": t("Code") });
     let tab = "html";
     const open = (key) => {
       tab = key;
       area.value = code[key];
-      area.setAttribute("aria-label", `${key.toUpperCase()} code`);
+      area.setAttribute("aria-label", t`${key.toUpperCase()} code`);
     };
     area.addEventListener("input", () => {
       code[tab] = area.value;
@@ -454,52 +455,52 @@ function editor(main, context, widget, signal) {
     open(tab);
 
     panel.append(
-      h("h2", {}, "Code"),
-      segmented("File", [["html", "HTML"], ["css", "CSS"], ["js", "JavaScript"]], tab, open),
+      h("h2", {}, t("Code")),
+      segmented(t("File"), [["html", "HTML"], ["css", "CSS"], ["js", "JavaScript"]], tab, open),
       area,
       codeProblem,
       sizeFields(code, false),
       h(
         "details",
         {},
-        h("summary", {}, "What your code can use"),
+        h("summary", {}, t("What your code can use")),
         h("dl", { class: "reference" }, [
-          ['data-hrm="bpm"', "Fills the element with a value. Also: min, avg, max, zone, zone_name, percent, hrv, battery."],
-          ["var(--beat)", "Duration of one heartbeat, for animations. Also: --bpm and --zone-color."],
-          [".zone-1 to .zone-5", "Classes on the body. Also: .offline, .alert-low and .alert-high."],
-          ["hrm.onReading(fn)", "Calls your function with each reading."],
-          ["hrm.onOffline(fn)", "Calls your function when readings stop."],
-          ["hrm.onEvent(fn)", "Calls your function with the event name when another app opens the trigger link."],
+          ['data-hrm="bpm"', t("Fills the element with a value. Also: min, avg, max, zone, zone_name, percent, hrv, battery.")],
+          ["var(--beat)", t("Duration of one heartbeat, for animations. Also: --bpm and --zone-color.")],
+          [".zone-1 to .zone-5", t("Classes on the body. Also: .offline, .alert-low and .alert-high.")],
+          ["hrm.onReading(fn)", t("Calls your function with each reading.")],
+          ["hrm.onOffline(fn)", t("Calls your function when readings stop.")],
+          ["hrm.onEvent(fn)", t("Calls your function with the event name when another app opens the trigger link.")],
         ].map(([term, text]) => h("div", {}, h("dt", {}, h("code", {}, term)), h("dd", {}, text)))),
-        h("p", {}, "The code runs in a sandbox. It can load things from the internet but cannot touch your account. Stream Deck keys cannot run it and show the Default look instead."),
+        h("p", {}, t("The code runs in a sandbox. It can load things from the internet but cannot touch your account. Stream Deck keys cannot run it and show the Default look instead.")),
       ),
     );
   }
 
-  const modes = segmented("How to design this widget", MODES, config.mode, setMode);
+  const modes = segmented(t("How to design this widget"), MODES, config.mode, setMode);
 
   // Behaviour and link
 
-  const link = h("input", { class: "link", readOnly: true, value: linkOf(widget), "aria-label": "Widget link", onfocus: () => link.select() });
-  const hook = h("input", { class: "link", readOnly: true, value: hookOf(widget), "aria-label": "Trigger link", onfocus: () => hook.select() });
+  const link = h("input", { class: "link", readOnly: true, value: linkOf(widget), "aria-label": t("Widget link"), onfocus: () => link.select() });
+  const hook = h("input", { class: "link", readOnly: true, value: hookOf(widget), "aria-label": t("Trigger link"), onfocus: () => hook.select() });
   const rotate = guarded(async () => {
     const sure = await confirmAction({
-      title: "Create new links?",
-      body: "The widget link and the trigger link stop working right away, including in OBS. Do this if one leaked on stream.",
-      action: "Create new links",
+      title: t("Create new links?"),
+      body: t("The widget link and the trigger link stop working right away, including in OBS. Do this if one leaked on stream."),
+      action: t("Create new links"),
     });
     if (!sure) return;
     const { token, hook_token } = await api.post(`/widgets/${widget.id}/rotate`);
     Object.assign(widget, { token, hook_token });
     link.value = linkOf(widget);
     hook.value = hookOf(widget);
-    toast("New links created. Paste the widget link into OBS.");
+    toast(t("New links created. Paste the widget link into OBS."));
   });
   const remove = guarded(async () => {
     const sure = await confirmAction({
-      title: `Delete ${widget.name}?`,
-      body: "Its design is lost and its link stops working.",
-      action: "Delete widget",
+      title: t`Delete ${widget.name}?`,
+      body: t("Its design is lost and its link stops working."),
+      action: t("Delete widget"),
     });
     if (!sure) return;
     await api.delete(`/widgets/${widget.id}`);
@@ -514,14 +515,14 @@ function editor(main, context, widget, signal) {
       config,
     });
     location.hash = `#/widgets/${copy.id}`;
-    toast("This is the copy. It has links of its own.");
+    toast(t("This is the copy. It has links of its own."));
   });
   const otherComputer = h("p", { class: "hint", hidden: true });
   if (isLocalPage()) {
     guarded(async () => {
       const { addresses: [address] } = await api.get("/network");
       if (!address) return;
-      otherComputer.textContent = `This link works on this computer. If OBS runs on another one, replace ${location.host} with ${address}.`;
+      otherComputer.textContent = t`This link works on this computer. If OBS runs on another one, replace ${location.host} with ${address}.`;
       otherComputer.hidden = false;
     })();
   }
@@ -541,7 +542,7 @@ function editor(main, context, widget, signal) {
 
   main.append(
     palette,
-    h("div", { class: "page-head" }, h("a", { class: "back", href: "#/widgets", "aria-label": "Back to all widgets" }, "‹"), name, saveButton),
+    h("div", { class: "page-head" }, h("a", { class: "back", href: "#/widgets", "aria-label": t("Back to all widgets") }, "‹"), name, saveButton),
     modes,
     h(
       "div",
@@ -555,10 +556,10 @@ function editor(main, context, widget, signal) {
         h(
           "div",
           { class: "stage-controls" },
-          h("div", { class: "sample" }, h("span", { title: "Only for this preview. Set the real background in the panel." }, "Preview on"), backdrop),
-          h("label", { class: "sample" }, "Try it at", slider, sliderValue),
-          h("label", { class: "check" }, live, "Use live readings"),
-          h("label", { class: "check" }, hear, "Hear the sounds"),
+          h("div", { class: "sample" }, h("span", { title: t("Only for this preview. Set the real background in the panel.") }, t("Preview on")), backdrop),
+          h("label", { class: "sample" }, t("Try it at"), slider, sliderValue),
+          h("label", { class: "check" }, live, t("Use live readings")),
+          h("label", { class: "check" }, hear, t("Hear the sounds")),
         ),
         size,
       ),
@@ -570,37 +571,37 @@ function editor(main, context, widget, signal) {
       h(
         "section",
         {},
-        h("h2", {}, "Add it to your stream"),
-        h("p", {}, "In OBS or Streamlabs, add a Browser source and paste this link. Anyone who has it can see your current heart rate, so do not show it on stream."),
+        h("h2", {}, t("Add it to your stream")),
+        h("p", {}, t("In OBS or Streamlabs, add a Browser source and paste this link. Anyone who has it can see your current heart rate, so do not show it on stream.")),
         h("div", { class: "row" }, link, copyButton(() => link.value)),
         otherComputer,
-        h("p", { class: "hint" }, "For chat bots and text sources, add /bpm.txt or /bpm.json to the link."),
-        h("h2", {}, "Trigger animations from other apps"),
-        h("p", {}, "Animations set to “When another app triggers it” play whenever something opens this link with their event name at the end, like …/cheer. Streamer.bot, chat bots, home automation or a Stream Deck can all do that. Save the widget first."),
+        h("p", { class: "hint" }, t("For chat bots and text sources, add /bpm.txt or /bpm.json to the link.")),
+        h("h2", {}, t("Trigger animations from other apps")),
+        h("p", {}, t("Animations set to “When another app triggers it” play whenever something opens this link with their event name at the end, like …/cheer. Streamer.bot, chat bots, home automation or a Stream Deck can all do that. Save the widget first.")),
         h("div", { class: "row" }, hook, copyButton(() => hook.value)),
         h(
           "div",
           { class: "row" },
-          h("button", { type: "button", class: "button button-quiet", onclick: duplicate }, "Duplicate"),
-          h("button", { type: "button", class: "button button-quiet", onclick: guarded(() => exportWidget(name.value, config)) }, "Save to a file"),
-          h("button", { type: "button", class: "button button-quiet", onclick: rotate }, "Create new links"),
-          h("button", { type: "button", class: "button button-quiet", onclick: remove }, "Delete widget"),
+          h("button", { type: "button", class: "button button-quiet", onclick: duplicate }, t("Duplicate")),
+          h("button", { type: "button", class: "button button-quiet", onclick: guarded(() => exportWidget(name.value, config)) }, t("Save to a file")),
+          h("button", { type: "button", class: "button button-quiet", onclick: rotate }, t("Create new links")),
+          h("button", { type: "button", class: "button button-quiet", onclick: remove }, t("Delete widget")),
         ),
       ),
       h(
         "section",
         {},
-        h("h2", {}, "Behavior"),
-        field("Show readings from", device),
-        field("Animate", toggle(config, "animate")),
-        field("Hide when offline", toggle(config, "hide_when_offline"), "When off, dashes are shown instead."),
+        h("h2", {}, t("Behavior")),
+        field(t("Show readings from"), device),
+        field(t("Animate"), toggle(config, "animate")),
+        field(t("Hide when offline"), toggle(config, "hide_when_offline"), t("When off, dashes are shown instead.")),
         controls({ read: () => config, write: (changes) => {
           Object.assign(config, changes);
           markDirty();
-        } }).number("Hold back by (seconds)", "delay_ms", { min: 0, max: 120, scale: 1000, hint: "Keeps the widget in step with a camera or game that reaches OBS late." }),
-        field("Offline after (seconds)", bind(config, "stale_after_s", h("input", { type: "number", min: 5, max: 86_400 })), "Raise this for a Galaxy Fit, for example to 3600: its readings arrive late."),
-        h("h2", {}, "Sounds"),
-        h("p", { class: "hint" }, "Your viewers hear them too, as long as the browser source is not muted in OBS."),
+        } }).number(t("Hold back by (seconds)"), "delay_ms", { min: 0, max: 120, scale: 1000, hint: t("Keeps the widget in step with a camera or game that reaches OBS late.") }),
+        field(t("Offline after (seconds)"), bind(config, "stale_after_s", h("input", { type: "number", min: 5, max: 86_400 })), t("Raise this for a Galaxy Fit, for example to 3600: its readings arrive late.")),
+        h("h2", {}, t("Sounds")),
+        h("p", { class: "hint" }, t("Your viewers hear them too, as long as the browser source is not muted in OBS.")),
         sounds,
       ),
     ),
@@ -629,6 +630,6 @@ function editor(main, context, widget, signal) {
     view.destroy();
     board.close();
     sounds.close();
-    if (isDirty()) toast("Unsaved widget changes were dropped.");
+    if (isDirty()) toast(t("Unsaved widget changes were dropped."));
   };
 }

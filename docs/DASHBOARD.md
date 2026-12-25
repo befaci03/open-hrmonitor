@@ -76,6 +76,8 @@ The common estimate for the maximum is 220 minus your age. If you know better, e
 
 ### Display
 
+**Language** has only English so far, and [yours is welcome](DEVELOPMENT.md#add-something).
+
 **Use a color of my own** changes buttons, lines and marks on the dashboard. Widgets have their own colors.
 
 **Smoothing** shows the average of the last few readings, which calms down a jumpy sensor. The history

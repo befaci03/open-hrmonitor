@@ -1,36 +1,37 @@
 import { controls } from "./controls.js";
 import { h, toast } from "./dom.js";
+import { t } from "./i18n.js";
 import { ANIMATION, EFFECTS, FRAME, Motion } from "./motion.js";
 import { shapePath, svg } from "./paint.js";
 
 const TIMINGS = [
-  ["heart", "With the heartbeat"],
-  ["stages", "Faster in stages"],
-  ["fixed", "Always the same speed"],
-  ["appear", "Once, when it appears"],
-  ["change", "When the number changes"],
-  ["zone", "When the effort zone changes"],
-  ["event", "When another app triggers it"],
+  ["heart", t("With the heartbeat")],
+  ["stages", t("Faster in stages")],
+  ["fixed", t("Always the same speed")],
+  ["appear", t("Once, when it appears")],
+  ["change", t("When the number changes")],
+  ["zone", t("When the effort zone changes")],
+  ["event", t("When another app triggers it")],
 ];
-const EASINGS = [["auto", "Suits the movement"], ["smooth", "Smooth"], ["linear", "Constant speed"], ["springy", "Springy"], ["jumpy", "In jumps"]];
+const EASINGS = [["auto", t("Suits the movement")], ["smooth", t("Smooth")], ["linear", t("Constant speed")], ["springy", t("Springy")], ["jumpy", t("In jumps")]];
 const FRAME_FIELDS = [
-  ["at", "At %", 0, 100],
-  ["scale", "Size %", 0, 1000],
-  ["x", "Right %", -1000, 1000],
-  ["y", "Down %", -1000, 1000],
-  ["rotate", "Turn °", -3600, 3600],
-  ["skew", "Slant °", -80, 80],
-  ["opacity", "Opacity %", 0, 100],
-  ["scale_x", "Width %", -1000, 1000],
-  ["scale_y", "Height %", -1000, 1000],
-  ["blur", "Blur", 0, 100],
-  ["hue", "Hue °", -3600, 3600],
-  ["brightness", "Light %", 0, 1000],
+  ["at", t("At %"), 0, 100],
+  ["scale", t("Size %"), 0, 1000],
+  ["x", t("Right %"), -1000, 1000],
+  ["y", t("Down %"), -1000, 1000],
+  ["rotate", t("Turn °"), -3600, 3600],
+  ["skew", t("Slant °"), -80, 80],
+  ["opacity", t("Opacity %"), 0, 100],
+  ["scale_x", t("Width %"), -1000, 1000],
+  ["scale_y", t("Height %"), -1000, 1000],
+  ["blur", t("Blur"), 0, 100],
+  ["hue", t("Hue °"), -3600, 3600],
+  ["brightness", t("Light %"), 0, 1000],
 ];
-const OWN = "My own movement";
+const OWN = t("My own movement");
 
 const labelOf = (options, value) => options.find(([key]) => key === value)[1];
-const effectName = (effect) => EFFECTS[effect]?.label ?? OWN;
+const effectName = (effect) => (EFFECTS[effect] ? t(EFFECTS[effect].label) : OWN);
 
 /** Every movement as a little heart that shows it while the pointer or the focus is on it. */
 function effectPicker(current, onPick) {
@@ -48,8 +49,8 @@ function effectPicker(current, onPick) {
     return button;
   };
   return h("div", { class: "effect-picker" }, [...groups].map(([name, effects]) => [
-    h("h4", {}, name),
-    h("div", { class: "effect-tiles", role: "group", "aria-label": name }, effects.map(([effect, { label }]) => tile(effect, label))),
+    h("h4", {}, t(name)),
+    h("div", { class: "effect-tiles", role: "group", "aria-label": t(name) }, effects.map(([effect, { label }]) => tile(effect, t(label)))),
   ]), h("div", { class: "effect-tiles" }, tile("custom", OWN)));
 }
 
@@ -93,7 +94,7 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
   }
 
   function timingField(make, animation, index) {
-    return make.choice("When", "timing", TIMINGS, { also: (timing) => {
+    return make.choice(t("When"), "timing", TIMINGS, { also: (timing) => {
       open = index;
       if (timing === "stages" && !animation.stages.length) return { stages: [{ from: 100, duration_ms: 600 }, { from: 140, duration_ms: 350 }] };
       if (timing === "event" && !animation.event) return { event: "cheer" };
@@ -113,13 +114,13 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
       return h(
         "div",
         { class: "stage-row" },
-        one.whole("From (BPM)", "from", { min: 0, max: 250 }),
-        one.number("Seconds", "duration_ms", seconds),
-        removeButton(`Remove stage ${at + 1}`, () => patch(index, { stages: animation.stages.filter((_, position) => position !== at) }), "✕"),
+        one.whole(t("From (BPM)"), "from", { min: 0, max: 250 }),
+        one.number(t("Seconds"), "duration_ms", seconds),
+        removeButton(t`Remove stage ${at + 1}`, () => patch(index, { stages: animation.stages.filter((_, position) => position !== at) }), "✕"),
       );
     };
     return [
-      make.number("Below the first stage, a cycle takes (seconds)", "duration_ms", seconds),
+      make.number(t("Below the first stage, a cycle takes (seconds)"), "duration_ms", seconds),
       animation.stages.map(row),
       animation.stages.length < 10 && h("button", {
         type: "button",
@@ -128,7 +129,7 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
           const last = list[index].stages.at(-1) ?? { from: 80, duration_ms: list[index].duration_ms };
           patch(index, { stages: [...list[index].stages, { from: Math.min(250, last.from + 20), duration_ms: Math.max(100, Math.round(last.duration_ms * 0.75)) }] });
         },
-      }, "Add stage"),
+      }, t("Add stage")),
     ];
   }
 
@@ -141,13 +142,13 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
       });
       return h(
         "div",
-        { class: "frame-row", role: "group", "aria-label": `Step ${at + 1}` },
+        { class: "frame-row", role: "group", "aria-label": t`Step ${at + 1}` },
         FRAME_FIELDS.map(([key, label, min, max]) => one.number(label, key, { min, max })),
-        removeButton(`Remove step ${at + 1}`, () => patch(index, { frames: animation.frames.filter((_, position) => position !== at) }), "✕"),
+        removeButton(t`Remove step ${at + 1}`, () => patch(index, { frames: animation.frames.filter((_, position) => position !== at) }), "✕"),
       );
     };
     return [
-      h("p", { class: "hint" }, "Each step says where the element is at some point of the cycle, compared to its normal place."),
+      h("p", { class: "hint" }, t("Each step says where the element is at some point of the cycle, compared to its normal place.")),
       animation.frames.map((frame, at) => row({ ...FRAME, ...frame }, at)),
       animation.frames.length < 20 && h("button", {
         type: "button",
@@ -156,7 +157,7 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
           const { frames } = list[index];
           patch(index, { frames: [...frames, { ...FRAME, at: Math.min(100, (frames.at(-1)?.at ?? -25) + 25) }] });
         },
-      }, "Add step"),
+      }, t("Add step")),
     ];
   }
 
@@ -170,38 +171,38 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
       "details",
       { class: "motion", open: index === open },
       h("summary", {}, `${effectName(effect)}, ${labelOf(TIMINGS, timing).toLowerCase()}`),
-      h("div", { class: "field" }, h("span", { class: "label" }, "Movement"), h("button", { type: "button", class: "button effect-button", "aria-expanded": String(picking === index), onclick: () => {
+      h("div", { class: "field" }, h("span", { class: "label" }, t("Movement")), h("button", { type: "button", class: "button effect-button", "aria-expanded": String(picking === index), onclick: () => {
         picking = picking === index ? -1 : index;
         open = index;
         render();
       } }, effectName(effect))),
       picking === index && effectPicker(effect, (picked) => pickEffect(index, picked)),
       timingField(structural, animation, index),
-      timing === "heart" && make.whole("Heartbeats per cycle", "beats", { min: 1, max: 32 }),
+      timing === "heart" && make.whole(t("Heartbeats per cycle"), "beats", { min: 1, max: 32 }),
       timing === "stages" && stageFields(make, animation, index),
-      timing === "event" && make.text("Event name", "event", { maxLength: 32, pattern: "[a-z0-9_\\-]+", required: true, spellcheck: false, hint: "Lowercase letters, digits and dashes. Put it at the end of the trigger link further down this page." }),
-      (timing === "fixed" || once) && make.number("One cycle takes (seconds)", "duration_ms", seconds),
-      once && make.whole("Repeat", "repeat", { min: 1, max: 100 }),
+      timing === "event" && make.text(t("Event name"), "event", { maxLength: 32, pattern: "[a-z0-9_\\-]+", required: true, spellcheck: false, hint: t("Lowercase letters, digits and dashes. Put it at the end of the trigger link further down this page.") }),
+      (timing === "fixed" || once) && make.number(t("One cycle takes (seconds)"), "duration_ms", seconds),
+      once && make.whole(t("Repeat"), "repeat", { min: 1, max: 100 }),
       timing === "event" && make.toggle("Hide the element until then", "only_during_event"),
-      timing === "event" && h("button", { type: "button", class: "button button-small", onclick: () => onTry(list[index].event) }, "Try it"),
-      make.slider("Strength", "strength", { min: 10, max: 300, step: 5 }),
-      make.toggle("Stronger at a higher heart rate", "intensify"),
+      timing === "event" && h("button", { type: "button", class: "button button-small", onclick: () => onTry(list[index].event) }, t("Try it")),
+      make.slider(t("Strength"), "strength", { min: 10, max: 300, step: 5 }),
+      make.toggle(t("Stronger at a higher heart rate"), "intensify"),
       effect === "custom" && frameFields(animation, index),
       h(
         "details",
         { class: "more" },
-        h("summary", {}, "More options"),
+        h("summary", {}, t("More options")),
         h(
           "div",
           { class: "field-group" },
-          make.choice("Flow", "easing", EASINGS),
-          make.number("Start later by (seconds)", "delay_ms", { min: 0, max: 60, scale: 1000, hint: "Lets several elements take turns." }),
-          make.toggle("Play backwards", "reverse"),
-          h("div", { class: "pair-fields" }, make.whole("Only from (BPM)", "only_from", { min: 0, max: 250 }), make.whole("Only up to (BPM)", "only_to", { min: 0, max: 250 })),
-          h("p", { class: "hint" }, "0 means no limit."),
+          make.choice(t("Flow"), "easing", EASINGS),
+          make.number(t("Start later by (seconds)"), "delay_ms", { min: 0, max: 60, scale: 1000, hint: t("Lets several elements take turns.") }),
+          make.toggle(t("Play backwards"), "reverse"),
+          h("div", { class: "pair-fields" }, make.whole(t("Only from (BPM)"), "only_from", { min: 0, max: 250 }), make.whole(t("Only up to (BPM)"), "only_to", { min: 0, max: 250 })),
+          h("p", { class: "hint" }, t("0 means no limit.")),
         ),
       ),
-      removeButton("Remove animation", () => {
+      removeButton(t("Remove animation"), () => {
         open = -1;
         restructure(list.filter((_, position) => position !== index));
       }),
@@ -216,18 +217,18 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
 
   function render() {
     root.replaceChildren(
-      h("h3", {}, "Animations"),
+      h("h3", {}, t("Animations")),
       ...list.map(animationFields),
       h("button", {
         type: "button",
         class: "button button-small",
         onclick: () => {
-          if (list.length >= 4) return toast("An element can have at most 4 animations.", "error");
+          if (list.length >= 4) return toast(t("An element can have at most 4 animations."), "error");
           open = list.length;
           picking = list.length;
           restructure([...list, { ...ANIMATION, effect: list.length ? "float" : "beat", timing: list.length ? "fixed" : "heart", duration_ms: list.length ? 3000 : 1000 }]);
         },
-      }, "Add animation"),
+      }, t("Add animation")),
     );
   }
   render();

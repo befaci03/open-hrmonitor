@@ -1,20 +1,21 @@
 import { api } from "./api.js";
 import { confirmAction, field, guarded, h, isLocalPage, select, toast } from "./dom.js";
+import { t } from "./i18n.js";
 
 const KINDS = {
   deck: {
     label: "Stream Deck/OpenDeck",
-    about: "Gives your keys a link of their own. Automations can play animations on them, and a key press can start an automation.",
+    about: t("Gives your keys a link of their own. Automations can play animations on them, and a key press can start an automation."),
     start: () => ({ kind: "deck", widget_id: null }),
   },
   custom: {
-    label: "Custom",
-    about: "For your own programs, bots and lights. They get every reading and can start automations.",
+    label: t("Custom"),
+    about: t("For your own programs, bots and lights. They get every reading and can start automations."),
     start: () => ({ kind: "custom", protocol: "json", signals: true }),
   },
   discord: {
-    label: "Discord status",
-    about: "Shows your heart rate below your name while you measure. Discord has to run on the computer of the server.",
+    label: t("Discord status"),
+    about: t("Shows your heart rate below your name while you measure. Discord has to run on the computer of the server."),
     start: () => ({ kind: "discord", application_id: "", details: "♥ {bpm} BPM", state: "{zone_name}", elapsed: true }),
   },
 };
@@ -25,10 +26,10 @@ const PROTOCOLS = [
   ["webrtc", "WebRTC"],
 ];
 const PROTOCOL_NOTES = {
-  json: "Plain text. The easiest one to start with.",
-  msgpack: "Binary messages, a little smaller. You send msgpack as well.",
-  zlib_stream: "All messages form one compressed stream, which makes them several times smaller. You send plain JSON.",
-  webrtc: "For web pages and games. Send your offer as text with POST, and the answer comes back.",
+  json: t("Plain text. The easiest one to start with."),
+  msgpack: t("Binary messages, a little smaller. You send msgpack as well."),
+  zlib_stream: t("All messages form one compressed stream, which makes them several times smaller. You send plain JSON."),
+  webrtc: t("For web pages and games. Send your offer as text with POST, and the answer comes back."),
 };
 
 const socketBase = () => location.origin.replace(/^http/, "ws");
@@ -51,8 +52,8 @@ function linkField(label, link, hint) {
     // Plain LAN addresses have no clipboard API.
     if (navigator.clipboard) await navigator.clipboard.writeText(link).catch(() => {});
     else document.execCommand("copy");
-    toast("Link copied.");
-  } }, "Copy link");
+    toast(t("Link copied."));
+  } }, t("Copy link"));
   return h("div", { class: "field" }, field(label, input), h("div", { class: "row" }, copy), hint && h("small", {}, hint));
 }
 
@@ -61,9 +62,9 @@ export function integrationsSection(context, integrations, signal) {
   const list = h("ul", { class: "cards integrations" });
   const card = (integration) => {
     const { id, name, enabled, connected, error, config } = integration;
-    const on = h("input", { type: "checkbox", checked: enabled, "aria-label": `${name} is on` });
+    const on = h("input", { type: "checkbox", checked: enabled, "aria-label": t`${name} is on` });
     on.addEventListener("change", guarded(() => save(integration, { enabled: on.checked })));
-    const status = !enabled ? "Off" : connected > 1 ? `${connected} connections` : connected ? "Connected" : "Not connected";
+    const status = !enabled ? t("Off") : connected > 1 ? t`${connected} connections` : connected ? t("Connected") : t("Not connected");
     return h(
       "li",
       { class: `card automation ${enabled ? "" : "is-off"}` },
@@ -85,10 +86,10 @@ export function integrationsSection(context, integrations, signal) {
   return h(
     "section",
     { class: "guides" },
-    h("h2", {}, "Integrations"),
-    h("p", { class: "intro" }, "Lasting connections to other apps. They follow your heart rate, and automations can talk to them."),
+    h("h2", {}, t("Integrations")),
+    h("p", { class: "intro" }, t("Lasting connections to other apps. They follow your heart rate, and automations can talk to them.")),
     list,
-    h("div", { class: "row" }, h("a", { class: "button", href: "#/automations/integration/new" }, "Add integration")),
+    h("div", { class: "row" }, h("a", { class: "button", href: "#/automations/integration/new" }, t("Add integration"))),
   );
 }
 
@@ -127,31 +128,31 @@ export async function integrationPage(main, context, id, signal) {
     const { config } = draft;
     const fields = {
       deck: () => [
-        field("Show this widget", picker([["", "The default look"], ...widgets.map((one) => [one.id, one.name])], config.widget_id ?? "", (value) => { config.widget_id = value ? Number(value) : null; }), "Keys with the Heart rate action have a look of their own, and only take the readings from here."),
+        field(t("Show this widget"), picker([["", t("The default look")], ...widgets.map((one) => [one.id, one.name])], config.widget_id ?? "", (value) => { config.widget_id = value ? Number(value) : null; }), t("Keys with the Heart rate action have a look of their own, and only take the readings from here.")),
       ],
       custom: () => [
-        field("Protocol", picker(PROTOCOLS, config.protocol, (value) => {
+        field(t("Protocol"), picker(PROTOCOLS, config.protocol, (value) => {
           config.protocol = value;
           show();
         }), PROTOCOL_NOTES[config.protocol]),
-        field("May start automations", checkbox(config, "signals"), "Those with “Another app sends a signal”."),
+        field(t("May start automations"), checkbox(config, "signals"), t("Those with “Another app sends a signal”.")),
       ],
       discord: () => [
-        field("Application ID", text(config, "application_id", { required: true, pattern: "\\d{17,20}", inputMode: "numeric", spellcheck: false }), "Create an application at discord.com/developers and copy the ID from its General Information page. Its name is what Discord shows above your status, for example “Heart rate”."),
-        field("First line", text(config, "details", { maxLength: 128 }), "You can use {bpm}, {min}, {avg}, {max}, {percent}, {zone}, {zone_name}, {hrv} and {battery}."),
-        field("Second line", text(config, "state", { maxLength: 128 })),
-        field("Show for how long", checkbox(config, "elapsed")),
-        h("p", { class: "hint" }, "Discord takes a new status every 15 seconds at most. Everyone who can see your profile can see it."),
+        field(t("Application ID"), text(config, "application_id", { required: true, pattern: "\\d{17,20}", inputMode: "numeric", spellcheck: false }), t("Create an application at discord.com/developers and copy the ID from its General Information page. Its name is what Discord shows above your status, for example “Heart rate”.")),
+        field(t("First line"), text(config, "details", { maxLength: 128 }), t("You can use {bpm}, {min}, {avg}, {max}, {percent}, {zone}, {zone_name}, {hrv} and {battery}.")),
+        field(t("Second line"), text(config, "state", { maxLength: 128 })),
+        field(t("Show for how long"), checkbox(config, "elapsed")),
+        h("p", { class: "hint" }, t("Discord takes a new status every 15 seconds at most. Everyone who can see your profile can see it.")),
       ],
     }[config.kind]();
     box.replaceChildren(
-      h("legend", {}, "Set it up"),
+      h("legend", {}, t("Set it up")),
       ...fields,
-      field("Follow this device", picker([["", "Whichever is measuring"], ...context.devices.map((one) => [one.id, one.name])], draft.device_id ?? "", (value) => { draft.device_id = value ? Number(value) : null; })),
+      field(t("Follow this device"), picker([["", t("Whichever is measuring")], ...context.devices.map((one) => [one.id, one.name])], draft.device_id ?? "", (value) => { draft.device_id = value ? Number(value) : null; })),
     );
   }
 
-  const kinds = h("div", { class: "kind-picker", role: "group", "aria-label": "Type" });
+  const kinds = h("div", { class: "kind-picker", role: "group", "aria-label": t("Type") });
   function paintKinds() {
     kinds.replaceChildren(...Object.entries(KINDS).map(([key, { label, about, start }]) => h("button", {
       type: "button",
@@ -172,22 +173,22 @@ export async function integrationPage(main, context, id, signal) {
     if (!known) return;
     const link = linkOf(known);
     const intro = {
-      deck: "Paste this link into “Widget link, all keys” in the settings of any key.",
-      custom: "Connect your app to this link. docs/INTEGRATIONS.md has examples and lists all messages.",
+      deck: t("Paste this link into “Widget link, all keys” in the settings of any key."),
+      custom: t("Connect your app to this link. docs/INTEGRATIONS.md has examples and lists all messages."),
       discord: "",
     }[known.config.kind];
     links.replaceChildren(...(link ? [h(
       "fieldset",
       {},
-      h("legend", {}, "Connect it"),
-      h("p", { class: "intro" }, intro, " Anyone who has it can follow your heart rate, so keep it to yourself."),
-      linkField("Link", link),
-      takesSignals(known) && linkField("Signal link", signalLinkOf(known), "For apps that can only open a link. Put the name of the signal at the end."),
-      isLocalPage() && h("p", { class: "hint" }, "If the app runs on another computer, replace localhost with the address of this one."),
+      h("legend", {}, t("Connect it")),
+      h("p", { class: "intro" }, intro, t(" Anyone who has it can follow your heart rate, so keep it to yourself.")),
+      linkField(t("Link"), link),
+      takesSignals(known) && linkField(t("Signal link"), signalLinkOf(known), t("For apps that can only open a link. Put the name of the signal at the end.")),
+      isLocalPage() && h("p", { class: "hint" }, t("If the app runs on another computer, replace localhost with the address of this one.")),
     )] : []));
   }
 
-  const name = text(draft, "name", { class: "quiet-input title-input", required: true, maxLength: 64, placeholder: "Name", "aria-label": "Name of the integration" });
+  const name = text(draft, "name", { class: "quiet-input title-input", required: true, maxLength: 64, placeholder: t("Name"), "aria-label": t("Name of the integration") });
   const submit = guarded(async (event) => {
     event.preventDefault();
     const { name, enabled, device_id, config } = draft;
@@ -195,26 +196,26 @@ export async function integrationPage(main, context, id, signal) {
     else {
       const created = await api.post("/integrations", { name, enabled, device_id, config });
       saved = JSON.stringify(draft);
-      toast("Integration added.");
+      toast(t("Integration added."));
       location.hash = `#/automations/integration/${created.id}`;
       return;
     }
     saved = JSON.stringify(draft);
     Object.assign(known, structuredClone(draft));
     paintLinks();
-    toast("Integration saved.");
+    toast(t("Integration saved."));
   });
   const rotate = guarded(async () => {
-    const sure = await confirmAction({ title: "Create a new link?", body: "The old one stops working right away.", action: "Create a new link" });
+    const sure = await confirmAction({ title: t("Create a new link?"), body: t("The old one stops working right away."), action: t("Create a new link") });
     if (!sure) return;
     await api.post(`/integrations/${known.id}/rotate`);
     known.token = draft.token = (await api.get("/integrations")).find((one) => one.id === known.id).token;
     saved = JSON.stringify({ ...JSON.parse(saved), token: known.token });
     paintLinks();
-    toast("New link created.");
+    toast(t("New link created."));
   });
   const remove = guarded(async () => {
-    const sure = await confirmAction({ title: `Delete ${known.name}?`, body: "Its link stops working right away.", action: "Delete integration" });
+    const sure = await confirmAction({ title: t`Delete ${known.name}?`, body: t("Its link stops working right away."), action: t("Delete integration") });
     if (!sure) return;
     await api.delete(`/integrations/${known.id}`);
     saved = JSON.stringify(draft);
@@ -232,19 +233,19 @@ export async function integrationPage(main, context, id, signal) {
       h(
         "div",
         { class: "page-head" },
-        h("a", { class: "back", href: "#/automations", "aria-label": "Back to all automations" }, "‹"),
+        h("a", { class: "back", href: "#/automations", "aria-label": t("Back to all automations") }, "‹"),
         name,
-        h("button", { class: "button button-primary" }, known ? "Save" : "Add integration"),
+        h("button", { class: "button button-primary" }, known ? t("Save") : t("Add integration")),
       ),
-      !known && h("fieldset", {}, h("legend", {}, "Type"), kinds),
+      !known && h("fieldset", {}, h("legend", {}, t("Type")), kinds),
       box,
     ),
     links,
     ...(known ? [h(
       "div",
       { class: "row" },
-      takesEvents(known) && h("button", { type: "button", class: "button button-quiet", onclick: rotate }, "Create a new link"),
-      h("button", { type: "button", class: "button button-quiet", onclick: remove }, "Delete integration"),
+      takesEvents(known) && h("button", { type: "button", class: "button button-quiet", onclick: rotate }, t("Create a new link")),
+      h("button", { type: "button", class: "button button-quiet", onclick: remove }, t("Delete integration")),
     )] : []),
   );
 }

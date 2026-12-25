@@ -1,17 +1,18 @@
 import { api } from "./api.js";
 import { chartReader, drawChart, nearest, timeOf, zoneShare } from "./chart.js";
 import { guarded, h, segmented } from "./dom.js";
+import { plural, t } from "./i18n.js";
 import { zoneOf } from "./widget-view.js";
 
 /** Readings older than this are shown, but no longer called live. */
 const STALE_MS = 15_000;
 const RANGES = [
-  [5, "5 min"],
-  [10, "10 min"],
-  [60, "1 hour"],
-  [360, "6 hours"],
-  [1440, "24 hours"],
-  [10080, "7 days"],
+  [5, t("5 min")],
+  [10, t("10 min")],
+  [60, t("1 hour")],
+  [360, t("6 hours")],
+  [1440, t("24 hours")],
+  [10080, t("7 days")],
 ];
 
 export function livePage(main, context, _, signal) {
@@ -20,17 +21,17 @@ export function livePage(main, context, _, signal) {
   const zone = h("span", { class: "live-zone" });
   const source = h("span", { class: "live-source" });
   const alert = h("p", { class: "live-alert", role: "alert", hidden: true });
-  const canvas = h("canvas", { class: "chart", role: "img", "aria-label": "Heart rate over time" });
+  const canvas = h("canvas", { class: "chart", role: "img", "aria-label": t("Heart rate over time") });
   const empty = h("div", { class: "live-empty", hidden: true });
   const stats = h("dl", { class: "stats" });
   const zones = h("div", { class: "zone-share" });
   // Only for sensors that send single beats.
-  const variability = h("div", { hidden: true, title: "How much the time between two beats varies (RMSSD)" }, h("dt", {}, "Variability"), h("dd"));
+  const variability = h("div", { hidden: true, title: t("How much the time between two beats varies (RMSSD)") }, h("dt", {}, t("Variability")), h("dd"));
 
   let minutes = context.settings.default_range_minutes;
   const ranges = RANGES.some(([value]) => value === minutes)
     ? RANGES
-    : [...RANGES, [minutes, `${minutes} min`]].sort((a, b) => a[0] - b[0]);
+    : [...RANGES, [minutes, t`${minutes} min`]].sort((a, b) => a[0] - b[0]);
   let history = null;
   let beatTimer;
   let frame;
@@ -43,7 +44,7 @@ export function livePage(main, context, _, signal) {
   });
 
   main.append(
-    h("h1", { class: "visually-hidden" }, "Live heart rate"),
+    h("h1", { class: "visually-hidden" }, t("Live heart rate")),
     alert,
     h(
       "section",
@@ -56,7 +57,7 @@ export function livePage(main, context, _, signal) {
     h(
       "section",
       { class: "live-foot" },
-      segmented("Time span", ranges, minutes, (picked) => {
+      segmented(t("Time span"), ranges, minutes, (picked) => {
         minutes = Number(picked);
         load();
       }),
@@ -89,7 +90,7 @@ export function livePage(main, context, _, signal) {
   function showStats() {
     const round = (value) => (value === null ? "--" : Math.round(value));
     stats.replaceChildren(
-      ...[["Lowest", history.min], ["Average", history.avg], ["Highest", history.max]].map(([name, value]) =>
+      ...[[t("Lowest"), history.min], [t("Average"), history.avg], [t("Highest"), history.max]].map(([name, value]) =>
         h("div", {}, h("dt", {}, name), h("dd", {}, round(value)))),
       variability,
     );
@@ -106,7 +107,7 @@ export function livePage(main, context, _, signal) {
     main.style.setProperty("--zone", reading ? colors[reading.zone - 1] : "var(--ink-soft)");
     if (reading && fresh) source.textContent = context.deviceName(reading.device_id);
     else if (reading) source.textContent = `${context.deviceName(reading.device_id)}, ${ago(reading.age_ms)}`;
-    else source.textContent = context.devices.length ? "Waiting for a device to start measuring" : "";
+    else source.textContent = context.devices.length ? t("Waiting for a device to start measuring") : "";
 
     variability.hidden = !(fresh && reading.hrv);
     if (!variability.hidden) variability.lastChild.replaceChildren(String(reading.hrv), h("small", {}, " ms"));
@@ -115,16 +116,16 @@ export function livePage(main, context, _, signal) {
     if (!alert.hidden) {
       const { alert_low: low, alert_high: high } = context.settings;
       alert.textContent = reading.alert === "high"
-        ? `Your heart rate is above ${high} BPM.`
-        : `Your heart rate is below ${low} BPM.`;
+        ? t`Your heart rate is above ${high} BPM.`
+        : t`Your heart rate is below ${low} BPM.`;
     }
 
     empty.hidden = context.devices.length > 0;
     if (!empty.hidden && !empty.hasChildNodes()) {
       empty.append(
-        h("h2", {}, "Nothing is connected yet"),
-        h("p", {}, "Pair a watch, band or phone and your heart rate shows up here."),
-        h("a", { class: "button button-primary", href: "#/devices" }, "Pair a device"),
+        h("h2", {}, t("Nothing is connected yet")),
+        h("p", {}, t("Pair a watch, band or phone and your heart rate shows up here.")),
+        h("a", { class: "button button-primary", href: "#/devices" }, t("Pair a device")),
       );
     }
     if (fresh && !beatTimer) beat();
@@ -192,10 +193,10 @@ export function livePage(main, context, _, signal) {
 
 export function ago(ms) {
   const seconds = Math.round(ms / 1000);
-  if (seconds < 90) return `${seconds} seconds ago`;
+  if (seconds < 90) return plural(seconds, "{0} second ago", "{0} seconds ago");
   const minutes = Math.round(seconds / 60);
-  if (minutes < 90) return `${minutes} minutes ago`;
+  if (minutes < 90) return plural(minutes, "{0} minute ago", "{0} minutes ago");
   const hours = Math.round(minutes / 60);
-  if (hours < 36) return `${hours} hours ago`;
-  return `${Math.round(hours / 24)} days ago`;
+  if (hours < 36) return plural(hours, "{0} hour ago", "{0} hours ago");
+  return plural(Math.round(hours / 24), "{0} day ago", "{0} days ago");
 }

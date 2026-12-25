@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 let onSignedOut = () => {};
 
 export function whenSignedOut(handler) {
@@ -13,13 +15,13 @@ async function request(method, path, body, headers = {}) {
       body,
     });
   } catch {
-    throw new Error("The server cannot be reached. Is it still running?");
+    throw new Error(t("The server cannot be reached. Is it still running?"));
   }
   if (response.ok) return response.status === 204 ? null : response.json();
   const problem = await response.json().catch(() => null);
   if (response.status === 401 && path !== "/login") onSignedOut();
-  if (response.status === 413) throw new Error("That is too much data. Use smaller pictures.");
-  throw new Error(problem?.error ?? `The server answered with an error (${response.status}).`);
+  if (response.status === 413) throw new Error(t("That is too much data. Use smaller pictures."));
+  throw new Error(problem?.error ?? t`The server answered with an error (${response.status}).`);
 }
 
 function requestJson(method, path, body) {

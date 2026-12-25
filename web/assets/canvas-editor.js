@@ -1,6 +1,7 @@
 import { field, h, toast } from "./dom.js";
 import { elementPanel } from "./element-panel.js";
 import { ADDABLE, BASE, KINDS, boundsOf, boundsOfAll, nameOf, rotate, round, stretch } from "./elements.js";
+import { t } from "./i18n.js";
 import { icon } from "./icons.js";
 import { backgroundFields } from "./paint-fields.js";
 
@@ -73,11 +74,11 @@ export class CanvasEditor {
     this.#grid = h("div", { class: "canvas-grid", hidden: true });
     this.#overlay = h(
       "div",
-      { class: "editor-overlay", tabIndex: 0, role: "application", "aria-label": "Canvas. Pick an element in the list, then move it with the arrow keys." },
+      { class: "editor-overlay", tabIndex: 0, role: "application", "aria-label": t("Canvas. Pick an element in the list, then move it with the arrow keys.") },
       this.#grid,
       this.#others,
       this.#guides,
-      [[1, 0], [0, 1], [1, 1]].map(([dx, dy]) => h("span", { class: "canvas-handle", title: "Drag to resize the widget", dataset: { dx, dy } })),
+      [[1, 0], [0, 1], [1, 1]].map(([dx, dy]) => h("span", { class: "canvas-handle", title: t("Drag to resize the widget"), dataset: { dx, dy } })),
       this.#outline,
     );
     const { signal } = this.#events;
@@ -171,7 +172,7 @@ export class CanvasEditor {
   /** Put new elements on top and select them. */
   #insert(elements) {
     if (this.#layout.elements.length + elements.length > MAX_ELEMENTS) {
-      toast(`A widget can have at most ${MAX_ELEMENTS} elements.`, "error");
+      toast(t`A widget can have at most ${MAX_ELEMENTS} elements.`, "error");
       return;
     }
     this.#checkpoint();
@@ -210,7 +211,7 @@ export class CanvasEditor {
   #copy() {
     if (!this.#picked.length) return;
     localStorage.setItem(CLIPBOARD, JSON.stringify(this.#chosen));
-    toast("Copied. You can paste it into other widgets as well.");
+    toast(t("Copied. You can paste it into other widgets as well."));
   }
 
   #paste() {
@@ -619,18 +620,18 @@ export class CanvasEditor {
     this.#menu = h(
       "div",
       { class: "context-menu", role: "menu" },
-      item("Copy", "Ctrl C", () => this.#copy()),
-      item("Paste", "Ctrl V", () => this.#paste(), readStore(CLIPBOARD, []).length > 0),
-      item("Duplicate", "Ctrl D", () => this.#duplicate()),
+      item(t("Copy"), t("Ctrl C"), () => this.#copy()),
+      item(t("Paste"), t("Ctrl V"), () => this.#paste(), readStore(CLIPBOARD, []).length > 0),
+      item(t("Duplicate"), t("Ctrl D"), () => this.#duplicate()),
       h("hr"),
-      item("Bring to front", "Shift ]", () => this.#restack(1, true)),
-      item("Bring forward", "]", () => this.#restack(1)),
-      item("Send backward", "[", () => this.#restack(-1)),
-      item("Send to back", "Shift [", () => this.#restack(-1, true)),
+      item(t("Bring to front"), t("Shift ]"), () => this.#restack(1, true)),
+      item(t("Bring forward"), "]", () => this.#restack(1)),
+      item(t("Send backward"), "[", () => this.#restack(-1)),
+      item(t("Send to back"), t("Shift ["), () => this.#restack(-1, true)),
       h("hr"),
-      item(locked ? "Unlock" : "Lock", "", () => this.#set({ locked: !locked })),
-      item("Hide", "", () => this.#set({ hidden: true })),
-      item("Delete", "Del", () => this.#remove()),
+      item(locked ? t("Unlock") : t("Lock"), "", () => this.#set({ locked: !locked })),
+      item(t("Hide"), "", () => this.#set({ hidden: true })),
+      item(t("Delete"), t("Del"), () => this.#remove()),
     );
     document.body.append(this.#menu);
     const { offsetWidth, offsetHeight } = this.#menu;
@@ -695,14 +696,14 @@ export class CanvasEditor {
     const some = this.#picked.length > 0;
     const many = this.#picked.length > 2;
     const { snap, grid } = this.#preferences;
-    const snapping = h("select", { "aria-label": "Snapping" }, [["edges", "Snap to edges"], ["off", "No snapping"], ...[5, 10, 20, 50].map((size) => [size, `Grid of ${size}`])].map(([value, label]) => h("option", { value }, label)));
+    const snapping = h("select", { "aria-label": t("Snapping") }, [["edges", t("Snap to edges")], ["off", t("No snapping")], ...[5, 10, 20, 50].map((size) => [size, t`Grid of ${size}`])].map(([value, label]) => h("option", { value }, label)));
     snapping.value = grid || (snap ? "edges" : "off");
     snapping.addEventListener("change", () => this.#prefer({ snap: snapping.value !== "off", grid: Number(snapping.value) || 0 }));
     this.#bar.replaceChildren(
-      h("div", { class: "tools" }, tool("undo", "Undo (Ctrl Z)", () => this.#restore(this.#undo, this.#redo), this.#undo.length > 0), tool("redo", "Redo (Ctrl Y)", () => this.#restore(this.#redo, this.#undo), this.#redo.length > 0)),
-      h("div", { class: "tools" }, tool("minus", "Zoom out", () => this.#zoomBy(-1), this.#scale > ZOOMS[0]), h("button", { type: "button", class: "tool tool-wide", title: "Fit into the window (Ctrl 0)", onclick: () => this.#zoomTo(1) }, `${Math.round(this.#scale * 100)} %`), tool("plus", "Zoom in", () => this.#zoomBy(1), this.#scale < ZOOMS.at(-1))),
-      h("div", { class: "tools" }, ["left", "center", "right", "top", "middle", "bottom"].map((side) => tool(side, `Align ${side}`, () => this.#align(side), some))),
-      h("div", { class: "tools" }, tool("space-x", "Same gaps side by side, for three or more", () => this.#spread(0), many), tool("space-y", "Same gaps on top of each other, for three or more", () => this.#spread(1), many)),
+      h("div", { class: "tools" }, tool("undo", t("Undo (Ctrl Z)"), () => this.#restore(this.#undo, this.#redo), this.#undo.length > 0), tool("redo", t("Redo (Ctrl Y)"), () => this.#restore(this.#redo, this.#undo), this.#redo.length > 0)),
+      h("div", { class: "tools" }, tool("minus", t("Zoom out"), () => this.#zoomBy(-1), this.#scale > ZOOMS[0]), h("button", { type: "button", class: "tool tool-wide", title: t("Fit into the window (Ctrl 0)"), onclick: () => this.#zoomTo(1) }, `${Math.round(this.#scale * 100)} %`), tool("plus", t("Zoom in"), () => this.#zoomBy(1), this.#scale < ZOOMS.at(-1))),
+      h("div", { class: "tools" }, [["left", t("Align left")], ["center", t("Align center")], ["right", t("Align right")], ["top", t("Align top")], ["middle", t("Align middle")], ["bottom", t("Align bottom")]].map(([side, label]) => tool(side, label, () => this.#align(side), some))),
+      h("div", { class: "tools" }, tool("space-x", t("Same gaps side by side, for three or more"), () => this.#spread(0), many), tool("space-y", t("Same gaps on top of each other, for three or more"), () => this.#spread(1), many)),
       snapping,
     );
   }
@@ -712,7 +713,7 @@ export class CanvasEditor {
     const add = h(
       "details",
       { class: "add-menu" },
-      h("summary", { class: "button button-primary" }, "Add element"),
+      h("summary", { class: "button button-primary" }, t("Add element")),
       h("div", { class: "menu" }, ADDABLE.map(([group, items]) => [
         h("h3", {}, group),
         items.map(([label, template]) => h("button", { type: "button", onclick: () => this.#add(template) }, icon(template.kind ?? "text"), label)),
@@ -722,9 +723,9 @@ export class CanvasEditor {
     const rows = this.#layout.elements.map((element, index) => this.#layerRow(element, index)).reverse();
     this.#layers.replaceChildren(
       add,
-      h("h2", {}, "Elements"),
-      rows.length ? h("ul", { class: "layer-list" }, rows) : h("p", { class: "hint" }, "Nothing here yet. Add something."),
-      h("button", { type: "button", class: "button button-small", "aria-pressed": String(!this.#picked.length), onclick: () => this.#select() }, "Size and background"),
+      h("h2", {}, t("Elements")),
+      rows.length ? h("ul", { class: "layer-list" }, rows) : h("p", { class: "hint" }, t("Nothing here yet. Add something.")),
+      h("button", { type: "button", class: "button button-small", "aria-pressed": String(!this.#picked.length), onclick: () => this.#select() }, t("Size and background")),
     );
   }
 
@@ -736,7 +737,7 @@ export class CanvasEditor {
       h("button", {
         type: "button",
         class: "layer-name",
-        title: `${KINDS[element.kind]}. Shift-click to select several, drag to change the order.`,
+        title: t`${KINDS[element.kind]}. Shift-click to select several, drag to change the order.`,
         "aria-pressed": String(this.#picked.includes(index)),
         onclick: (event) => {
           if (event.shiftKey || event.ctrlKey || event.metaKey) this.#toggle(index);
@@ -744,8 +745,8 @@ export class CanvasEditor {
           this.#overlay.focus({ preventScroll: true });
         },
       }, icon(element.kind), h("span", {}, nameOf(element))),
-      small(element.locked ? "lock" : "unlock", element.locked ? "Unlock" : "Lock", () => this.#set({ locked: !element.locked }, [index]), element.locked),
-      small(element.hidden ? "eye-off" : "eye", element.hidden ? "Show" : "Hide", () => this.#set({ hidden: !element.hidden }, [index]), element.hidden),
+      small(element.locked ? "lock" : "unlock", element.locked ? t("Unlock") : t("Lock"), () => this.#set({ locked: !element.locked }, [index]), element.locked),
+      small(element.hidden ? "eye-off" : "eye", element.hidden ? t("Show") : t("Hide"), () => this.#set({ hidden: !element.hidden }, [index]), element.hidden),
     );
     row.addEventListener("dragstart", (event) => {
       event.dataTransfer.setData("text/x-layer", String(index));
@@ -804,11 +805,11 @@ export class CanvasEditor {
     const opacity = h("input", { type: "range", min: 0, max: 100, value: this.#chosen[0].opacity });
     opacity.addEventListener("change", () => this.#set({ opacity: Number(opacity.value) }));
     return [
-      h("h2", {}, `${this.#picked.length} elements`),
-      h("p", { class: "hint" }, "Drag to move them together, or a corner to scale them. The buttons above the canvas line them up."),
-      field("Color of all", color),
-      field("Opacity of all", opacity),
-      h("div", { class: "row" }, button("Duplicate", () => this.#duplicate()), button("Copy", () => this.#copy()), button("Delete", () => this.#remove())),
+      h("h2", {}, t`${this.#picked.length} elements`),
+      h("p", { class: "hint" }, t("Drag to move them together, or a corner to scale them. The buttons above the canvas line them up.")),
+      field(t("Color of all"), color),
+      field(t("Opacity of all"), opacity),
+      h("div", { class: "row" }, button(t("Duplicate"), () => this.#duplicate()), button(t("Copy"), () => this.#copy()), button(t("Delete"), () => this.#remove())),
     ];
   }
 
@@ -825,7 +826,7 @@ export class CanvasEditor {
     const along = h("input", { type: "checkbox", checked: this.#stretchAlong });
     along.addEventListener("change", () => { this.#stretchAlong = along.checked; });
     return [
-      h("h2", {}, "Background"),
+      h("h2", {}, t("Background")),
       backgroundFields({
         background: this.#layout.background,
         begin: () => {
@@ -834,23 +835,23 @@ export class CanvasEditor {
         },
         onChange: (background) => this.#apply({ ...this.#layout, background }),
       }),
-      h("h2", {}, "Widget size"),
-      h("div", { class: "pair-fields" }, field("Width", side("width")), field("Height", side("height"))),
-      field("Resize the elements too", along),
+      h("h2", {}, t("Widget size")),
+      h("div", { class: "pair-fields" }, field(t("Width"), side("width")), field(t("Height"), side("height"))),
+      field(t("Resize the elements too"), along),
       h(
         "details",
         { class: "more" },
-        h("summary", {}, "Mouse and keyboard"),
+        h("summary", {}, t("Mouse and keyboard")),
         h("dl", { class: "shortcuts" }, [
-          ["Shift + click", "Select several"],
-          ["Drag on empty space", "Select with a frame"],
-          ["Click again", "Go to the element below"],
-          ["Shift + drag", "Move straight, or keep the shape at a corner"],
-          ["Alt + drag", "No snapping"],
-          ["Arrows", "Move by 1, with Shift by 10"],
-          ["Ctrl C, X, V, D", "Copy, cut, paste, duplicate"],
-          ["Ctrl + wheel", "Zoom"],
-          ["[ and ]", "Send back, bring forward"],
+          [t("Shift + click"), t("Select several")],
+          [t("Drag on empty space"), t("Select with a frame")],
+          [t("Click again"), t("Go to the element below")],
+          [t("Shift + drag"), t("Move straight, or keep the shape at a corner")],
+          [t("Alt + drag"), t("No snapping")],
+          [t("Arrows"), t("Move by 1, with Shift by 10")],
+          [t("Ctrl C, X, V, D"), t("Copy, cut, paste, duplicate")],
+          [t("Ctrl + wheel"), t("Zoom")],
+          ["[ and ]", t("Send back, bring forward")],
         ].map(([keys, text]) => h("div", {}, h("dt", {}, keys), h("dd", {}, text)))),
       ),
     ];

@@ -3,6 +3,7 @@ import { automationsPage } from "./automations.js";
 import { dataPage } from "./data.js";
 import { h, toast } from "./dom.js";
 import { devicesPage } from "./devices.js";
+import { t, useLanguage } from "./i18n.js";
 import { livePage } from "./live.js";
 import { settingsPage } from "./settings.js";
 import { signInPage } from "./sign-in.js";
@@ -12,12 +13,12 @@ import { widgetsPage } from "./widgets.js";
 const app = document.getElementById("app");
 
 const PAGES = {
-  live: ["Live", livePage],
-  data: ["Data", dataPage],
-  widgets: ["Widgets", widgetsPage],
-  automations: ["Automations", automationsPage],
-  devices: ["Devices", devicesPage],
-  settings: ["Settings", settingsPage],
+  live: [t("Live"), livePage],
+  data: [t("Data"), dataPage],
+  widgets: [t("Widgets"), widgetsPage],
+  automations: [t("Automations"), automationsPage],
+  devices: [t("Devices"), devicesPage],
+  settings: [t("Settings"), settingsPage],
 };
 
 /**
@@ -42,7 +43,7 @@ const context = Object.assign(new EventTarget(), {
     return this.recent.map(({ ts, bpm }) => ({ age_ms: Date.now() - ts, bpm }));
   },
   deviceName(id) {
-    return this.devices.find((device) => device.id === id)?.name ?? "Unknown device";
+    return this.devices.find((device) => device.id === id)?.name ?? t("Unknown device");
   },
 });
 
@@ -68,6 +69,7 @@ function applyAccent(accent) {
 
 async function loadSettings() {
   context.settings = await api.get("/settings");
+  useLanguage(context.settings.language);
   applyTheme(context.settings.theme);
   applyAccent(context.settings.accent);
   context.emit("settings");
@@ -175,11 +177,11 @@ function shell() {
       h("a", { class: "brand", href: "#/live" }, h("img", { src: "/assets/icon.svg", alt: "", width: 28, height: 28 }), "Open HR Monitor"),
       h(
         "nav",
-        { class: "nav", "aria-label": "Main" },
+        { class: "nav", "aria-label": t("Main") },
         Object.entries(PAGES).map(([key, [title]]) => h("a", { href: `#/${key}`, dataset: { page: key } }, title)),
       ),
     ),
-    h("p", { id: "offline-banner", class: "banner", role: "status", hidden: true }, "Connection to the server lost. Trying again."),
+    h("p", { id: "offline-banner", class: "banner", role: "status", hidden: true }, t("Connection to the server lost. Trying again.")),
     h("div", { id: "problems" }),
     h("main", {}),
   ];
@@ -231,9 +233,9 @@ async function start() {
       h(
         "main",
         { class: "gate" },
-        h("h1", {}, "The dashboard did not load"),
+        h("h1", {}, t("The dashboard did not load")),
         h("p", {}, error.message),
-        h("button", { class: "button button-primary", onclick: start }, "Try again"),
+        h("button", { class: "button button-primary", onclick: start }, t("Try again")),
       ),
     );
   }
@@ -244,7 +246,7 @@ whenSignedOut(() => {
   // Several requests can fail together; one trip to the sign-in page is enough.
   if (signingOut || !stream) return;
   signingOut = true;
-  toast("You were signed out.");
+  toast(t("You were signed out."));
   signedOut().finally(() => {
     signingOut = false;
   });

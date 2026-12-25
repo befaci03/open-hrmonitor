@@ -20,6 +20,9 @@ device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, wid
 - **The visual editor** is `canvas-editor.js`. `elements.js` lists what can be added and
   `element-panel.js` has its settings, made of the fields in `controls.js`.
 - **`web`** is plain JavaScript modules without a build step. Release builds embed it in the server.
+- **Texts** of the dashboard are written in English and go through `i18n.js`: ``t("Save")``,
+  ``t`Delete ${name}?` ``, or `plural(count, "{0} day", "{0} days")`. Afterwards, `bun tools/locales.ts` collects
+  them in `web/assets/locales/en.json`.
 - **`android/core`** has the connection code that both Kotlin apps share.
 
 ## Run it while you work
@@ -76,6 +79,12 @@ to `STYLES` in `web/assets/widgets.js`.
 
 **An action**: add it to `Action` in `rules.rs`, do it in `perform` in `automations.rs`, and add it to
 `ACTIONS`, `describeAction` and `actionFields` in `web/assets/automations.js`.
+
+**A language**: copy `web/assets/locales/en.json` to a file named after the language, such as `fr.json`, and
+translate the values, not the keys. `{0}` is where a value goes. Entries with `one` and `other` depend on a number,
+and may have the other [plural forms](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules)
+of the language too. Then add it to `LANGUAGES` in `web/assets/i18n.js`. Whatever you leave out shows up in English,
+and `bun tools/locales.ts` says what is missing. Errors from the server are only in English.
 
 **An icon or the banner**: change the drawings in `assets/brand` and run `bun assets/brand/render.ts`. It
 makes the favicon, the app icon and the banners. The Android icons are the same drawing, copied into

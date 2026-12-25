@@ -1,18 +1,19 @@
+import { t } from "./i18n.js";
 /** What can be put on a canvas, and how to handle it there. */
 import { ANIMATION } from "./motion.js";
 
 export const KINDS = {
-  text: "Text",
-  heart: "Heart",
-  trace: "Chart",
-  ring: "Ring gauge",
-  speedo: "Speedometer",
-  bar: "Bar gauge",
-  zones: "Zone segments",
-  box: "Shape",
-  image: "Picture",
-  ripple: "Ripples",
-  particles: "Particles",
+  text: t("Text"),
+  heart: t("Heart"),
+  trace: t("Chart"),
+  ring: t("Ring gauge"),
+  speedo: t("Speedometer"),
+  bar: t("Bar gauge"),
+  zones: t("Zone segments"),
+  box: t("Shape"),
+  image: t("Picture"),
+  ripple: t("Ripples"),
+  particles: t("Particles"),
 };
 
 export const GRADIENT = { kind: "none", colors: ["#ff5a6e", "#8a2be2"], angle: 90 };
@@ -32,33 +33,33 @@ const NUMBER = { text: "{bpm}", w: 180, h: 110, size: 120, weight: 800, stretch:
 
 /** What the Add menu offers, in groups. Sizes are for a canvas about 420 pixels wide. */
 export const ADDABLE = [
-  ["Words", [
-    ["Heart rate", NUMBER],
-    ["Rolling digits", { ...NUMBER, rolling: true }],
-    ["Text", { text: "BPM", w: 120, h: 40, size: 32, shadow: true }],
-    ["Zone name", { text: "{zone_name}", w: 200, h: 44, size: 34, weight: 700, zone_color: true, shadow: true }],
+  [t("Words"), [
+    [t("Heart rate"), NUMBER],
+    [t("Rolling digits"), { ...NUMBER, rolling: true }],
+    [t("Text"), { text: "BPM", w: 120, h: 40, size: 32, shadow: true }],
+    [t("Zone name"), { text: "{zone_name}", w: 200, h: 44, size: 34, weight: 700, zone_color: true, shadow: true }],
   ]],
-  ["Hearts", [
-    ["Beating heart", { kind: "heart", w: 90, h: 86, color: RED, animations: [ANIMATION], shadow: true }],
-    ["Heart that fills up", { kind: "heart", w: 130, h: 124, color: RED, filling: true, animations: [ANIMATION], shadow: true }],
-    ["Ripples", { kind: "ripple", w: 150, h: 150, color: RED, stroke: 6, count: 3 }],
-    ["Floating hearts", { kind: "particles", w: 220, h: 150, color: RED, shape: "heart", size: 24 }],
+  [t("Hearts"), [
+    [t("Beating heart"), { kind: "heart", w: 90, h: 86, color: RED, animations: [ANIMATION], shadow: true }],
+    [t("Heart that fills up"), { kind: "heart", w: 130, h: 124, color: RED, filling: true, animations: [ANIMATION], shadow: true }],
+    [t("Ripples"), { kind: "ripple", w: 150, h: 150, color: RED, stroke: 6, count: 3 }],
+    [t("Floating hearts"), { kind: "particles", w: 220, h: 150, color: RED, shape: "heart", size: 24 }],
   ]],
-  ["Charts", [
-    ["Chart", { kind: "trace", w: 280, h: 110, color: RED, stroke: 4, chart: "area", grid: true, labels: true, size: 14 }],
-    ["Heart monitor line", { kind: "trace", w: 280, h: 90, color: "#2fd27a", stroke: 3, chart: "ecg", seconds: 5 }],
+  [t("Charts"), [
+    [t("Chart"), { kind: "trace", w: 280, h: 110, color: RED, stroke: 4, chart: "area", grid: true, labels: true, size: 14 }],
+    [t("Heart monitor line"), { kind: "trace", w: 280, h: 90, color: "#2fd27a", stroke: 3, chart: "ecg", seconds: 5 }],
   ]],
-  ["Gauges", [
-    ["Ring", { kind: "ring", w: 140, h: 140, color: RED, stroke: 14 }],
-    ["Speedometer", { kind: "speedo", w: 160, h: 160, zone_color: true, stroke: 14, sweep: 240, labels: true, size: 11 }],
-    ["Bar", { kind: "bar", w: 260, h: 16, color: RED, radius: 8 }],
-    ["Row of lamps", { kind: "bar", w: 280, h: 20, color: RED, radius: 3, segments: 20, zone_color: true }],
-    ["Zone segments", { kind: "zones", w: 260, h: 14, radius: 7 }],
-    ["Battery", { kind: "bar", w: 60, h: 18, color: "#2fd27a", radius: 4, metric: "battery", min: 0, max: 100 }],
+  [t("Gauges"), [
+    [t("Ring"), { kind: "ring", w: 140, h: 140, color: RED, stroke: 14 }],
+    [t("Speedometer"), { kind: "speedo", w: 160, h: 160, zone_color: true, stroke: 14, sweep: 240, labels: true, size: 11 }],
+    [t("Bar"), { kind: "bar", w: 260, h: 16, color: RED, radius: 8 }],
+    [t("Row of lamps"), { kind: "bar", w: 280, h: 20, color: RED, radius: 3, segments: 20, zone_color: true }],
+    [t("Zone segments"), { kind: "zones", w: 260, h: 14, radius: 7 }],
+    [t("Battery"), { kind: "bar", w: 60, h: 18, color: "#2fd27a", radius: 4, metric: "battery", min: 0, max: 100 }],
   ]],
-  ["Other", [
-    ["Shape", { kind: "box", w: 200, h: 100, color: "#1d1722", opacity: 70, radius: 16 }],
-    ["Picture", { kind: "image", w: 120, h: 120 }],
+  [t("Other"), [
+    [t("Shape"), { kind: "box", w: 200, h: 100, color: "#1d1722", opacity: 70, radius: 16 }],
+    [t("Picture"), { kind: "image", w: 120, h: 120 }],
   ]],
 ];
 
@@ -68,7 +69,7 @@ const LENGTHS = ["size", "stroke", "radius", "outline", "spacing", "shadow_blur"
 
 export const round = (value) => Math.round(value * 10) / 10;
 
-export const nameOf = (element) => element.name || (element.kind === "text" ? element.text || "Empty text" : KINDS[element.kind]);
+export const nameOf = (element) => element.name || (element.kind === "text" ? element.text || t("Empty text") : KINDS[element.kind]);
 
 export function rotate(x, y, degrees) {
   const angle = (degrees * Math.PI) / 180;

@@ -1,6 +1,7 @@
 // Widgets as files, to move them to another server or share them. Uploaded pictures and sounds come along.
 import { api } from "./api.js";
 import { confirmAction, h } from "./dom.js";
+import { t } from "./i18n.js";
 import { uploadPicture } from "./pictures.js";
 
 const FORMAT = "open-hrmonitor-widget";
@@ -13,7 +14,7 @@ function toDataUrl(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error("A picture could not be read."));
+    reader.onerror = () => reject(new Error(t("A picture could not be read.")));
     reader.readAsDataURL(blob);
   });
 }
@@ -26,7 +27,7 @@ async function upload(url) {
 
 function fromDataUrl(url) {
   const data = /^data:[\w/+.-]*;base64,([\w+/=]*)$/.exec(url)?.[1];
-  if (data === undefined) throw new Error("A picture in this file is damaged.");
+  if (data === undefined) throw new Error(t("A picture in this file is damaged."));
   return new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))]);
 }
 
@@ -45,10 +46,10 @@ export async function exportWidget(name, config) {
 
 /** Create a widget from a file. Returns nothing when the owner changes their mind. */
 export async function importWidget(file) {
-  if (file.size > MAX_FILE) throw new Error("That file is too large to be a widget.");
+  if (file.size > MAX_FILE) throw new Error(t("That file is too large to be a widget."));
   const content = await file.text().then(JSON.parse).catch(() => null);
   if (content?.format !== FORMAT || typeof content.config !== "object" || !content.config) {
-    throw new Error("That is not a widget file. Use one made with “Save to a file”.");
+    throw new Error(t("That is not a widget file. Use one made with “Save to a file”."));
   }
 
   // Widgets often come from strangers. The sandbox protects the account, but not the reading itself.
@@ -57,9 +58,9 @@ export async function importWidget(file) {
   const { code } = content.config;
   if (code && ["html", "css", "js"].some((part) => code[part] !== template[part])) {
     const sure = await confirmAction({
-      title: "This widget contains code",
-      body: "It cannot touch your account, but it can see your heart rate and send it to someone. Only import it if you trust where it comes from.",
-      action: "Import it",
+      title: t("This widget contains code"),
+      body: t("It cannot touch your account, but it can see your heart rate and send it to someone. Only import it if you trust where it comes from."),
+      action: t("Import it"),
     });
     if (!sure) return undefined;
   }
@@ -70,6 +71,6 @@ export async function importWidget(file) {
     moved[path] = typeof data === "string" ? await upload(data) : "";
   }
   const config = JSON.parse(JSON.stringify(content.config).replace(PICTURE, (path) => moved[path]));
-  const name = String(content.name ?? "").slice(0, 64).trim() || "Imported widget";
+  const name = String(content.name ?? "").slice(0, 64).trim() || t("Imported widget");
   return api.post("/widgets", { name, device_id: null, config });
 }

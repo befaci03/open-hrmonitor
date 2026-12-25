@@ -1,25 +1,27 @@
+import { t } from "./i18n.js";
+
 /** Sounds of widgets, made on the spot. Nothing is downloaded except for sounds of your own. */
 
 export const CUES = [
-  ["beat", "With every heartbeat"],
-  ["zone_up", "When you reach a higher zone"],
-  ["zone_down", "When you drop to a lower zone"],
-  ["alert_high", "When the high alert starts"],
-  ["alert_low", "When the low alert starts"],
-  ["start", "When readings start"],
-  ["stop", "When readings stop"],
-  ["event", "When another app triggers it"],
+  ["beat", t("With every heartbeat")],
+  ["zone_up", t("When you reach a higher zone")],
+  ["zone_down", t("When you drop to a lower zone")],
+  ["alert_high", t("When the high alert starts")],
+  ["alert_low", t("When the low alert starts")],
+  ["start", t("When readings start")],
+  ["stop", t("When readings stop")],
+  ["event", t("When another app triggers it")],
 ];
 export const VOICES = [
-  ["heart", "Heartbeat"],
-  ["deep", "Deep heartbeat"],
-  ["monitor", "Hospital monitor"],
-  ["tick", "Tick"],
-  ["drum", "Drum"],
-  ["drop", "Water drop"],
-  ["chime", "Chime"],
-  ["alarm", "Alarm"],
-  ["file", "My own sound"],
+  ["heart", t("Heartbeat")],
+  ["deep", t("Deep heartbeat")],
+  ["monitor", t("Hospital monitor")],
+  ["tick", t("Tick")],
+  ["drum", t("Drum")],
+  ["drop", t("Water drop")],
+  ["chime", t("Chime")],
+  ["alarm", t("Alarm")],
+  ["file", t("My own sound")],
 ];
 export const SOUND = { cue: "beat", voice: "heart", volume: 60, intensify: false, from: 0, event: "", url: "" };
 
@@ -135,7 +137,7 @@ export class SoundBoard {
     if (!url) return Promise.resolve(null);
     if (!this.#files.has(url)) {
       const loading = fetch(url)
-        .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error("not found"))))
+        .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(t("not found")))))
         .then((bytes) => this.#open().decodeAudioData(bytes))
         .catch(() => null);
       this.#files.set(url, loading);

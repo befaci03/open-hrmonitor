@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { controls, redrawable } from "./controls.js";
 import { field, guarded, h, toast } from "./dom.js";
+import { t } from "./i18n.js";
 import { CUES, SOUND, SoundBoard, VOICES } from "./sounds.js";
 
 const labelOf = (options, value) => options.find(([key]) => key === value)[1];
@@ -20,7 +21,7 @@ export function soundFields({ sounds, onChange }) {
     root.redraw();
   };
   const hear = guarded(async (sound) => {
-    if (sound.voice === "file" && !sound.url) throw new Error("Choose a sound file first.");
+    if (sound.voice === "file" && !sound.url) throw new Error(t("Choose a sound file first."));
     await board.unlock();
     board.play(sound, { bpm: 80, percent: 60 });
   });
@@ -35,28 +36,28 @@ export function soundFields({ sounds, onChange }) {
       if (!picked) return;
       const { url } = await api.upload("POST", "/sounds", picked);
       write(index, { url });
-      toast("Sound uploaded.");
+      toast(t("Sound uploaded."));
       hear(read());
     }));
     const details = h(
       "details",
       { class: "motion", open: index === open },
       h("summary", {}, `${labelOf(VOICES, sound.voice)}, ${labelOf(CUES, sound.cue).toLowerCase()}`),
-      structural.choice("When", "cue", CUES, { also: (cue) => (cue === "event" && !sound.event ? { event: "cheer" } : {}) }),
-      sound.cue === "event" && make.text("Event name", "event", { maxLength: 32, pattern: "[a-z0-9_\\-]+", required: true, spellcheck: false, hint: "Put it at the end of the trigger link." }),
-      sound.cue === "beat" && make.whole("Only from (BPM)", "from", { min: 0, max: 250, hint: "Stays silent below. 0 plays every beat." }),
-      structural.choice("Sound", "voice", VOICES),
-      sound.voice === "file" && field(sound.url ? "Replace the file" : "File", file, "MP3, Ogg, WAV, FLAC, WebM or M4A, up to 2 MB."),
-      make.slider("Volume", "volume"),
-      make.toggle("Louder at a higher heart rate", "intensify"),
+      structural.choice(t("When"), "cue", CUES, { also: (cue) => (cue === "event" && !sound.event ? { event: "cheer" } : {}) }),
+      sound.cue === "event" && make.text(t("Event name"), "event", { maxLength: 32, pattern: "[a-z0-9_\\-]+", required: true, spellcheck: false, hint: t("Put it at the end of the trigger link.") }),
+      sound.cue === "beat" && make.whole(t("Only from (BPM)"), "from", { min: 0, max: 250, hint: t("Stays silent below. 0 plays every beat.") }),
+      structural.choice(t("Sound"), "voice", VOICES),
+      sound.voice === "file" && field(sound.url ? t("Replace the file") : t("File"), file, t("MP3, Ogg, WAV, FLAC, WebM or M4A, up to 2 MB.")),
+      make.slider(t("Volume"), "volume"),
+      make.toggle(t("Louder at a higher heart rate"), "intensify"),
       h(
         "div",
         { class: "row" },
-        h("button", { type: "button", class: "button button-small", onclick: () => hear(read()) }, "Listen"),
+        h("button", { type: "button", class: "button button-small", onclick: () => hear(read()) }, t("Listen")),
         h("button", { type: "button", class: "button button-small button-quiet", onclick: () => {
           open = -1;
           restructure(list.filter((_, at) => at !== index));
-        } }, "Remove sound"),
+        } }, t("Remove sound")),
       ),
     );
     details.addEventListener("toggle", () => {
@@ -71,7 +72,7 @@ export function soundFields({ sounds, onChange }) {
     list.length < 10 && h("button", { type: "button", class: "button button-small", onclick: () => {
       open = list.length;
       restructure([...list, { ...SOUND }]);
-    } }, "Add sound"),
+    } }, t("Add sound")),
   ]);
   root.close = () => board.close();
   return root;

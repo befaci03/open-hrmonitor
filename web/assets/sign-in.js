@@ -1,6 +1,7 @@
 import { pulseBanner } from "./drawings.js";
 import { api } from "./api.js";
 import { field, h } from "./dom.js";
+import { t } from "./i18n.js";
 
 const setupToken = () => new URLSearchParams(location.hash.slice(1)).get("setup");
 
@@ -10,8 +11,8 @@ export function signInPage(app, { setup_required: setup }, onDone) {
       h(
         "main",
         { class: "gate" },
-        h("h1", {}, "Finish the installation"),
-        h("p", {}, "Open the setup link printed in the terminal where the server runs. It proves that this server is yours."),
+        h("h1", {}, t("Finish the installation")),
+        h("p", {}, t("Open the setup link printed in the terminal where the server runs. It proves that this server is yours.")),
       ),
     );
     addEventListener("hashchange", onDone, { once: true });
@@ -27,7 +28,7 @@ export function signInPage(app, { setup_required: setup }, onDone) {
     minLength: setup ? 10 : 1,
   });
   const problem = h("p", { class: "problem", role: "alert" });
-  const submit = h("button", { class: "button button-primary" }, setup ? "Create account" : "Sign in");
+  const submit = h("button", { class: "button button-primary" }, setup ? t("Create account") : t("Sign in"));
 
   async function onsubmit(event) {
     event.preventDefault();
@@ -54,13 +55,13 @@ export function signInPage(app, { setup_required: setup }, onDone) {
       "main",
       { class: "gate" },
       pulseBanner(),
-      h("h1", {}, setup ? "Create your account" : "Open HR Monitor"),
-      setup && h("p", {}, "This is the only account on this server. Everything stays on your machine."),
+      h("h1", {}, setup ? t("Create your account") : "Open HR Monitor"),
+      setup && h("p", {}, t("This is the only account on this server. Everything stays on your machine.")),
       h(
         "form",
         { onsubmit },
-        field("Username", username),
-        field("Password", password, setup && "At least 10 characters. A few random words work well."),
+        field(t("Username"), username),
+        field(t("Password"), password, setup && t("At least 10 characters. A few random words work well.")),
         problem,
         submit,
       ),

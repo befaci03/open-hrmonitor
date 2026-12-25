@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 /** Small drawings on ECG paper. All of them are decoration, so screen readers skip them. */
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -47,15 +49,15 @@ function story(trigger, zones) {
     case "steady":
       return { course: [104, 88, 110, 92, 93, 92, 93, 92, 93], hot: { start: 0.42, end: 1 } };
     case "zone_up":
-      return { course: [92, 94, 93, 118, 120, 119], limits: [106], names: ["Zone"], hot: { low: 106 } };
+      return { course: [92, 94, 93, 118, 120, 119], limits: [106], names: [t("Zone")], hot: { low: 106 } };
     case "zone_down":
-      return { course: [118, 120, 119, 94, 92, 93], limits: [106], names: ["Zone"], hot: { high: 106 } };
+      return { course: [118, 120, 119, 94, 92, 93], limits: [106], names: [t("Zone")], hot: { high: 106 } };
     case "zone_time": {
       const low = from(trigger.from);
       return { course: [low - 14, low + 8, low + 10, low - 9, low - 7, low + 9, low + 12], limits: [low], hot: { low }, dots: [0.92] };
     }
     case "low":
-      return { course: [92, 78, 90, 74, 88, 84, 62, 66], limits: [74], names: ["Low"], hot: { high: 73 } };
+      return { course: [92, 78, 90, 74, 88, 84, 62, 66], limits: [74], names: [t("Low")], hot: { high: 73 } };
     case "battery_below":
       return { course: [96, 88, 79, 70, 58, 44, 30], limits: [44], names: [`${trigger.percent} %`], hot: { high: 44 } };
     case "hrv_below":
@@ -82,7 +84,7 @@ function story(trigger, zones) {
     case "fall":
       return { course: [90 + trigger.by, 91 + trigger.by, 89 + trigger.by, 90 + trigger.by, 90, 91, 89], hot: { start: 0.49, end: 0.68 } };
     case "record":
-      return { course: [80, 104, 84, 110, 86, 92, 128, 122], limits: [110], names: ["High"], hot: { low: 111 } };
+      return { course: [80, 104, 84, 110, 86, 92, 128, 122], limits: [110], names: [t("High")], hot: { low: 111 } };
     case "measuring":
       return { course: [88, 92, 89, 94, 90, 93], start: 0.35, dots: [0.35], hot: {} };
     case "stopped":

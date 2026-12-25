@@ -31,7 +31,7 @@ Not promises, just what could come next. Pick one, or open an issue with your ow
 
 ## For the dashboard
 
-- **More languages**.
+- **Translations**. The dashboard is ready for them, see [DEVELOPMENT.md](DEVELOPMENT.md#add-something).
 - **Calories**, clearly marked as a rough guess.
 
 ## Not possible

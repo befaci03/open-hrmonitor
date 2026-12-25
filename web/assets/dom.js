@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 /**
  * Create an element. `on*` props become listeners, `dataset` is merged, everything else is a
  * property when the element has one and an attribute when it does not.
@@ -97,7 +99,7 @@ export function confirmAction({ title, body, action }) {
         h(
           "div",
           { class: "row row-end" },
-          h("button", { class: "button", value: "no", autofocus: true }, "Cancel"),
+          h("button", { class: "button", value: "no", autofocus: true }, t("Cancel")),
           h("button", { class: "button button-danger", value: "yes" }, action),
         ),
       ),

@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { field, guarded, h, toast } from "./dom.js";
+import { t } from "./i18n.js";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const ACCEPT = "image/png,image/jpeg,image/jxl,image/webp,image/avif,image/svg+xml,image/gif,.jxl,.avif";
@@ -8,7 +9,7 @@ const STILL_SIZE = 288;
 
 /** Store a picture on the server and return its address. */
 export async function uploadPicture(file) {
-  if (file.size > MAX_BYTES) throw new Error("That picture is too large. Keep it under 8 MB.");
+  if (file.size > MAX_BYTES) throw new Error(t("That picture is too large. Keep it under 8 MB."));
   const { url } = await api.upload("POST", "/pictures", file);
   const still = await stillOf(url);
   await api.upload("PUT", `/pictures/${url.split("/").at(-1)}/still`, still);
@@ -22,7 +23,7 @@ async function stillOf(url) {
   try {
     await image.decode();
   } catch {
-    throw new Error("Your browser cannot display this picture. Try another format.");
+    throw new Error(t("Your browser cannot display this picture. Try another format."));
   }
   // SVGs without a size of their own report zero in some browsers.
   const [width, height] = [image.naturalWidth || STILL_SIZE, image.naturalHeight || STILL_SIZE];
@@ -59,17 +60,17 @@ export function pictureFields({ label, url, onPick }) {
     const link = h("input", { type: "url", value: uploaded ? "" : url, placeholder: "https://", pattern: "https?://.+" });
     link.addEventListener("change", () => {
       if (link.checkValidity()) pick(link.value);
-      else toast("Picture links must start with https://.", "error");
+      else toast(t("Picture links must start with https://."), "error");
     });
     root.replaceChildren(
-      field(label, file, "PNG, JPEG, JPEG XL, WebP, AVIF, SVG or GIF, up to 8 MB."),
+      field(label, file, t("PNG, JPEG, JPEG XL, WebP, AVIF, SVG or GIF, up to 8 MB.")),
       ...(url ? [h(
         "div",
         { class: "row" },
-        h("img", { class: "picture-preview", src: url, alt: "Current picture" }),
-        h("button", { type: "button", class: "button button-small", onclick: () => pick("") }, "Remove picture"),
+        h("img", { class: "picture-preview", src: url, alt: t("Current picture") }),
+        h("button", { type: "button", class: "button button-small", onclick: () => pick("") }, t("Remove picture")),
       )] : []),
-      h("details", { open: Boolean(url) && !uploaded }, h("summary", {}, "Use a link instead"), field("Picture link", link, "Linked pictures do not show up on Stream Deck keys.")),
+      h("details", { open: Boolean(url) && !uploaded }, h("summary", {}, t("Use a link instead")), field(t("Picture link"), link, t("Linked pictures do not show up on Stream Deck keys."))),
     );
   }
   render();
