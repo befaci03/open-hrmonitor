@@ -784,6 +784,113 @@ input[type="color"] {
   margin-top: 16px;
 }
 
+.automation {
+  overflow: hidden;
+}
+
+.automation .drawing {
+  width: calc(100% + 36px);
+  margin: -18px -18px 6px;
+}
+
+.automation.is-off .drawing {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.when-drawing .drawing {
+  max-width: 480px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+/* Drawings */
+
+.drawing {
+  display: block;
+  width: 100%;
+}
+
+.trigger-drawing {
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 100% 40px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 40px 100%,
+    linear-gradient(var(--grid-fine) 1px, transparent 1px) 0 0 / 100% 8px,
+    linear-gradient(90deg, var(--grid-fine) 1px, transparent 1px) 0 0 / 8px 100%,
+    var(--paper);
+}
+
+.drawing-area {
+  fill: var(--spread);
+}
+
+.drawing-limit {
+  stroke: var(--ink-soft);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.drawing-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.drawing-hot {
+  stroke: var(--pen);
+  stroke-width: 4;
+}
+
+.drawing-dot {
+  fill: var(--pen);
+}
+
+.drawing-label {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.pulse-banner {
+  /* Runs off the page, however wide it is. */
+  width: calc(50vw + 50%);
+  height: 72px;
+  margin-bottom: 8px;
+}
+
+.pulse-heart {
+  fill: var(--pen);
+}
+
+.pulse-cut,
+.pulse-line {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pulse-line {
+  stroke: var(--pen);
+  stroke-width: 3;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-line {
+    stroke-dasharray: 1;
+    animation: draw 6s linear both;
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
 /* Widgets */
 
 .widget-card h2 a {

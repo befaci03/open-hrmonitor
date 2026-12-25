@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#d3213d" d="M32 58C14 44 4 33 4 21 4 11 11 5 19 5c6 0 10 3 13 8 3-5 7-8 13-8 8 0 15 6 15 16 0 12-10 23-28 37Z"/><path fill="none" stroke="#fff6f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M12 31h11l5-12 8 22 5-10h11"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The pulse is cut out of the heart and carries on outside: your heart rate on its way to the stream. -->
+  <defs>
+    <path id="heart" d="M27 57C11.500 44.500 3 34.500 3 23.500 3 14 9.700 7.500 17.500 7.500c4 0 7.300 1.900 9.500 5.200 2.200-3.300 5.500-5.200 9.500-5.200C44.300 7.500 51 14 51 23.500 51 34.500 42.500 44.500 27 57Z"/>
+    <path id="pulse" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M20 31l5-13 7.500 25 5.500-12H60"/>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <use href="#heart" fill="#fff"/>
+      <use href="#pulse" stroke="#000"/>
+    </mask>
+    <mask id="outside" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <path fill="#fff" d="M0 0h64v64H0z"/>
+      <use href="#heart" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#cut)"><use href="#heart" fill="#d3213d"/></g>
+  <g mask="url(#outside)"><use href="#pulse" stroke="#d3213d"/></g>
+</svg>

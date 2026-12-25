@@ -1,9 +1,18 @@
-# open-hrmonitor
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+  <img alt="Open HR Monitor: your heart rate, live, on your stream" src="docs/images/banner-light.png">
+</picture>
+
+# Open HR Monitor
+
+[![CI](https://github.com/befaci03/open-hrmonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/befaci03/open-hrmonitor/actions/workflows/ci.yml)
 
 Your heart rate, live, on your stream, your Stream Deck and your own dashboard. No subscription, no
 cloud: everything runs on your computer.
 
 Made with Claude since Pulsoid is paid and that I want it as soon as possible... ugh
+
+[Get started](#get-started) or read the [guides](#guides).
 
 ![The dashboard, with a chart of the heart rate on ECG paper](docs/images/dashboard.png)
 
@@ -58,6 +67,8 @@ build/dist/hrm-simulator --code 123456    # the code from "Pair a device"
 
 ## Widgets
 
+![The six styles](docs/images/styles.png)
+
 Each widget is made in one of three modes. You can switch at any time.
 
 - **Default**: pick a style, size and colors, a heart and its animations.
@@ -75,7 +86,17 @@ as Streamer.bot. [docs/WIDGETS.md](docs/WIDGETS.md) explains all of it and has r
 A widget link lets anyone who has it read your current heart rate, so keep it off your stream. If it
 leaks, **Create new links** makes the old ones useless.
 
+## Automations
+
+![Automations on the dashboard, each with a small chart of when it runs](docs/images/automations.png)
+
+When your heart races, switch the OBS scene, play an animation, dim the lights or let your bot tease you.
+React to limits, ranges, effort zones, sudden jumps, new highs and more. See
+[docs/AUTOMATIONS.md](docs/AUTOMATIONS.md).
+
 ## OpenDeck plugin
+
+![Keys drawn by the plugin](docs/images/keys.png)
 
 Two actions: **Heart rate**, with its own looks and lots of options, and **Web widget**, which
 mirrors a widget from the dashboard. See [plugins/opendeck](plugins/opendeck/README.md).
@@ -132,7 +153,7 @@ internet without HTTPS, and tells you what to do instead.
 - On a network you share with strangers, such as in a café, others can reach the sign-in page and might
   read along. Use `--bind 127.0.0.1:7373` there, or a VPN.
 
-Found a hole? Please report it privately through the **Security** tab of the repository.
+Found a hole? Please [report it privately](SECURITY.md).
 
 ## What is where
 
@@ -145,8 +166,10 @@ Found a hole? Please report it privately through the **Security** tab of the rep
 | `android/wear`, `android/mobile` | Kotlin apps for watches and phones |
 | `tizen` | App for older Galaxy watches |
 | `plugins/opendeck` | OpenDeck plugin |
+| `assets/brand` | Logo and banner, and the script that makes all icons from them |
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how it fits together and where to add things.
+[CONTRIBUTING.md](CONTRIBUTING.md) is the short version for your first pull request.
 
 ## Not a medical device
 

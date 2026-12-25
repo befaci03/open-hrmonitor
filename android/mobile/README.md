@@ -1,3 +1,5 @@
+<img src="../../assets/brand/logo.svg" alt="" width="88">
+
 # HR Monitor for Android phones
 
 For devices that cannot reach the server by themselves. Needs Android 8 or newer.

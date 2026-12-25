@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { confirmAction, field, guarded, h, segmented, select, toast } from "./dom.js";
+import { triggerDrawing } from "./drawings.js";
 import { ago } from "./live.js";
 
 /** What can set an automation off. `lasts` marks those that also have an end. */
@@ -100,6 +101,7 @@ function overview(main, context, automations, widgets, signal) {
     return h(
       "li",
       { class: `card automation ${automation.enabled ? "" : "is-off"}` },
+      triggerDrawing(rule.trigger, context.settings.zones),
       h("div", { class: "automation-head" }, h("h2", {}, h("a", { href: `#/automations/${automation.id}` }, automation.name)), enabled),
       h("p", {}, `When ${describeTrigger(rule, context.settings.zones)}${rule.then.length ? `, ${does(rule.then)}` : ""}.`),
       rule.afterwards.length > 0 && h("p", {}, `Afterwards, ${does(rule.afterwards)}.`),
@@ -214,6 +216,10 @@ function editor(main, context, automation, widgets, signal) {
   const number = (target, key, min, max) => bind(h("input", { type: "number", min, max, step: 1, required: true }), target, key);
 
   const when = h("fieldset", {});
+  const drawing = h("div", { class: "when-drawing" });
+  const draw = () => drawing.replaceChildren(triggerDrawing(rule.trigger, context.settings.zones));
+  // Every field of the trigger lives in this box, so this catches all of them.
+  for (const type of ["input", "change"]) when.addEventListener(type, () => queueMicrotask(draw));
   function showWhen() {
     const { trigger } = rule;
     const kind = select(Object.entries(TRIGGERS).map(([key, { label }]) => [key, label]), trigger.type);
@@ -247,6 +253,7 @@ function editor(main, context, automation, widgets, signal) {
     const limits = ["above", "below", "between", "zone"].includes(trigger.type);
     when.replaceChildren(
       h("legend", {}, "When"),
+      drawing,
       field("This happens", kind, note || undefined),
       ...[fields?.()].filter(Boolean),
       h(
@@ -391,6 +398,7 @@ function editor(main, context, automation, widgets, signal) {
   addEventListener("beforeunload", (event) => isDirty() && event.preventDefault(), { signal });
 
   showWhen();
+  draw();
   actionList(thenBox, "Do this", null, rule.then);
   showAfterwards();
   main.append(

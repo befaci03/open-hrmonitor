@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The same drawing as assets/brand/app-icon.svg, in a circle. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp" android:viewportWidth="64" android:viewportHeight="64">
-    <path android:fillColor="#1D1722" android:pathData="M32,0a32,32 0,1 0,0 64a32,32 0,1 0,0 -64" />
-    <path android:fillColor="#E8344E" android:pathData="M32,50C19,40 12,32.500 12,24C12,17 17,12.500 22.500,12.500C27,12.500 30,15 32,18.500C34,15 37,12.500 41.500,12.500C47,12.500 52,17 52,24C52,32.500 45,40 32,50Z" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M17,30h8l4,-8l6,15l4,-7h8" />
+    <path android:fillColor="#211F3A" android:pathData="M32,0a32,32 0,1 0,0 64a32,32 0,1 0,0 -64" />
+    <group android:translateX="10" android:translateY="10.500" android:scaleX="0.68" android:scaleY="0.68">
+        <path android:strokeColor="#FF4D67" android:strokeWidth="6" android:strokeLineCap="round" android:pathData="M45,31h15" />
+        <path android:fillColor="#FF4D67" android:pathData="M27,57C11.5,44.5 3,34.5 3,23.5C3,14 9.7,7.5 17.5,7.5C21.5,7.5 24.8,9.4 27,12.7C29.2,9.4 32.5,7.5 36.5,7.5C44.3,7.5 51,14 51,23.5C51,34.5 42.5,44.5 27,57Z" />
+        <clip-path android:pathData="M27,57C11.5,44.5 3,34.5 3,23.5C3,14 9.7,7.5 17.5,7.5C21.5,7.5 24.8,9.4 27,12.7C29.2,9.4 32.5,7.5 36.5,7.5C44.3,7.5 51,14 51,23.5C51,34.5 42.5,44.5 27,57Z" />
+        <path android:strokeColor="#211F3A" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20,31l5,-13l7.5,25l5.5,-12H60" />
+    </group>
 </vector>

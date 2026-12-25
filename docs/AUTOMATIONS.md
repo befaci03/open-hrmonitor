@@ -3,7 +3,7 @@
 When your heart does something, let something else happen. Open **Automations** on the dashboard and
 start from one of the ideas there, or from scratch.
 
-![An automation in the editor](images/automation.png)
+![Automations on the dashboard](images/automations.png)
 
 ## When
 
@@ -38,6 +38,8 @@ Good to know:
 - With [smoothing](DASHBOARD.md#display), limits and jumps look at the smoothed value.
 
 ## Do this
+
+![An automation in the editor](images/automation.png)
 
 An automation can do up to 10 things, one after the other. If one fails, the others still happen, and the
 Automations page shows what went wrong. **Try it now** does them right away.

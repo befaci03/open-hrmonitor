@@ -36,6 +36,11 @@ pub async fn widget_page(headers: HeaderMap) -> Response {
     with_csp(serve("widget.html", &headers), WIDGET_CSP)
 }
 
+/// Browsers and tools ask for this one without being told to.
+pub async fn favicon(headers: HeaderMap) -> Response {
+    serve("assets/favicon.ico", &headers)
+}
+
 /// The sandbox hand-written widgets run in.
 pub async fn code_frame(headers: HeaderMap) -> Response {
     with_csp(serve("frame.html", &headers), CODE_CSP)
@@ -71,6 +76,8 @@ fn serve(path: &str, headers: &HeaderMap) -> Response {
         Some("js") => "text/javascript; charset=utf-8",
         Some("json") => "application/json",
         Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         _ => "text/plain; charset=utf-8",
     };

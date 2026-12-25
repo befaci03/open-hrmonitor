@@ -157,6 +157,7 @@ pub fn router(state: AppState) -> Router {
         .route("/frame", get(assets::code_frame))
         .route("/healthz", get(|| async { "ok" }))
         .route("/", get(assets::dashboard_page))
+        .route("/favicon.ico", get(assets::favicon))
         .route("/assets/{*path}", get(assets::asset))
         .layer(from_fn_with_state(state.clone(), auth::refuse_plain_internet))
         .layer(axum::middleware::map_response(assets::security_headers))

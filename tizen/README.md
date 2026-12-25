@@ -1,3 +1,5 @@
+<img src="../assets/brand/logo.svg" alt="" width="88">
+
 # HR Monitor for Tizen watches
 
 For the Galaxy Watch from 2018, Watch Active, Active2 and Watch3, and for Gear watches with a heart

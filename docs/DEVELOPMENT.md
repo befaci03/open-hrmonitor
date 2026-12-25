@@ -62,6 +62,10 @@ to `STYLES` in `web/assets/widgets.js`.
 **An element**: add it to `ElementKind`, draw it in `widget-view.js` and `render.rs`, and list it in
 `KINDS`, `ADDABLE` and `#elementPanel` in `web/assets/canvas-editor.js`.
 
+**An icon or the banner**: change the drawings in `assets/brand` and run `bun assets/brand/render.ts`. It
+makes the favicon, the app icon and the banners. The Android icons are the same drawing, copied into
+`ic_launcher.xml` by hand.
+
 **A device**: see [PROTOCOL.md](PROTOCOL.md).
 
 New fields in saved formats need a default, so that older widgets still load. If you change the tables,

@@ -1,7 +1,11 @@
+<img src="../../assets/brand/logo.svg" alt="" width="88">
+
 # OpenDeck plugin
 
 Shows your heart rate on the keys and dials of a Stream Deck, with
 [OpenDeck](https://github.com/nekename/OpenDeck).
+
+![Keys drawn by the plugin](../../docs/images/keys.png)
 
 ## Install
 

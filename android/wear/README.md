@@ -1,3 +1,5 @@
+<img src="../../assets/brand/logo.svg" alt="" width="88">
+
 # HR Monitor for Galaxy Watch
 
 For Galaxy Watch 4 and newer (4, 5, 6, 7, 8, FE and Ultra) and other watches with Wear OS. Is your

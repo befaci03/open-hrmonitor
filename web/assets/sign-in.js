@@ -1,3 +1,4 @@
+import { pulseBanner } from "./drawings.js";
 import { api } from "./api.js";
 import { field, h } from "./dom.js";
 
@@ -52,7 +53,7 @@ export function signInPage(app, { setup_required: setup }, onDone) {
     h(
       "main",
       { class: "gate" },
-      h("img", { src: "/assets/icon.svg", alt: "", width: 56, height: 56 }),
+      pulseBanner(),
       h("h1", {}, setup ? "Create your account" : "Open HR Monitor"),
       setup && h("p", {}, "This is the only account on this server. Everything stays on your machine."),
       h(
