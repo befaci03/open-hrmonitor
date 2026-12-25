@@ -59,6 +59,11 @@ after Samsung Health synced it. That is enough for a history, but not for a live
 4. On the dashboard, open **Devices**, choose **Pair a device** and type the code on the watch.
 5. Open **Widgets**, create one and paste its link into a Browser source in OBS or Streamlabs.
 
+**Rather be guided?** Open this repository in Claude Code, Codex, Gemini CLI, GitHub Copilot, OpenCode or
+another coding agent and say "help me set this up". It brings a
+[skill](.agents/skills/setup-hrmonitor/SKILL.md) that asks what you have, runs the commands and walks you
+through the rest.
+
 No watch at hand? Let a simulated one do the sweating:
 
 ```sh
@@ -166,6 +171,7 @@ Found a hole? Please [report it privately](SECURITY.md).
 | `android/wear`, `android/mobile` | Kotlin apps for watches and phones |
 | `tizen` | App for older Galaxy watches |
 | `plugins/opendeck` | OpenDeck plugin |
+| `.agents/skills` | Setup guide for coding agents. `.claude/skills` points Claude Code to it. |
 | `assets/brand` | Logo and banner, and the script that makes all icons from them |
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how it fits together and where to add things.
