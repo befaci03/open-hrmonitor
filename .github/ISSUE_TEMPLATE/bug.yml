@@ -1,0 +1,59 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Leave out your widget links, trigger links and passwords**, also in screenshots. Everyone can read
+        this, and whoever has a widget link can read your heart rate.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where is it?
+      options:
+        - Server
+        - Dashboard
+        - Widget in OBS or Streamlabs
+        - Automations
+        - Watch app (Wear OS)
+        - Phone app
+        - Tizen app
+        - OpenDeck plugin
+        - Build
+        - Somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I see it too?
+      placeholder: |
+        1. Open …
+        2. Click …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `hrmonitor --version` says, or the commit you built
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Debian 14, Chromium 150, OBS 33, Galaxy Watch7
+  - type: textarea
+    id: log
+    attributes:
+      label: Output of the server
+      description: From the terminal. Remove the setup link if it is in there.
+      render: text

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/befaci03/open-hrmonitor/security/advisories/new
+    about: Please report holes privately, so they can be fixed before everybody knows.
+  - name: Something does not work
+    url: https://github.com/befaci03/open-hrmonitor/blob/main/docs/TROUBLESHOOTING.md
+    about: The usual suspects and what to do about them.

@@ -1,0 +1,45 @@
+name: Device report
+description: Tell others whether your watch, band or sensor works
+labels: [device]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: Galaxy Watch7 44 mm (SM-L310)
+    validations:
+      required: true
+  - type: input
+    id: software
+    attributes:
+      label: Its software
+      placeholder: Wear OS 6, One UI Watch 8
+  - type: dropdown
+    id: app
+    attributes:
+      label: Connected with
+      options:
+        - Watch app (Wear OS)
+        - Tizen app
+        - Phone app, through Samsung Health
+        - Phone app, over Bluetooth
+        - Something of my own
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work?
+      options:
+        - Yes
+        - Partly
+        - No
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: How often readings arrive, whether it keeps going with the screen off, how the battery does, or what goes wrong
+    validations:
+      required: true

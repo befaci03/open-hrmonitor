@@ -573,7 +573,7 @@ pub fn history(
         total += u64::from(bpm) * u64::from(seen);
         readings += u64::from(seen);
     }
-    history.avg = (readings > 0).then(|| total as f64 / readings as f64);
+    history.avg = (readings > 0).then_some(total as f64 / readings as f64);
     Ok(history)
 }
 

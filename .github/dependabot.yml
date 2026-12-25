@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups:
+      # Small updates arrive as one pull request. Big ones get their own, because they may need work.
+      rust:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gradle
+    directory: /android
+    target-branch: develop
+    schedule: { interval: weekly }
+    groups:
+      android:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ["*"]

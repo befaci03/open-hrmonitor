@@ -1,0 +1,25 @@
+name: Idea
+description: Something that would be nice to have
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Some ideas are [already written down](https://github.com/befaci03/open-hrmonitor/blob/main/docs/IDEAS.md).
+        If yours is there, say that you want it.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do?
+      description: The goal, rather than the button
+      placeholder: When I play horror games, my viewers should…
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you manage today?
