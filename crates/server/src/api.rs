@@ -19,6 +19,7 @@ use crate::auth::{self, Caller, Session};
 use crate::db::{self, Device, History, Settings, Widget};
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Current, Event};
+use crate::integrations::signal;
 use crate::{AppState, network, now_ms};
 
 const MAX_NAME: usize = 64;
@@ -471,7 +472,7 @@ pub struct TriggerLimiter(Mutex<HashMap<i64, (u32, Instant)>>);
 impl TriggerLimiter {
     const PER_SECOND: u32 = 20;
 
-    fn allows(&self, widget_id: i64) -> bool {
+    pub fn allows(&self, widget_id: i64) -> bool {
         let mut recent = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         recent.retain(|_, (_, since)| since.elapsed() < Duration::from_secs(1));
         let (count, _) = recent.entry(widget_id).or_insert((0, Instant::now()));
@@ -490,12 +491,24 @@ pub async fn trigger(
     if !is_event_name(&name) {
         return Err(ApiError::bad_request("Event names can hold up to 32 letters, digits and dashes."));
     }
-    let widget_id =
-        state.db.call(move |db| db::widget_by_hook(db, &token)).await?.ok_or_else(|| ApiError::not_found("widget"))?;
-    if !state.triggers.allows(widget_id) {
+    let find = move |db: &mut rusqlite::Connection| match db::widget_by_hook(db, &token)? {
+        Some(id) => Ok((Some(id), None)),
+        None => Ok((None, db::integration_by_token(db, &token)?)),
+    };
+    let allowed = match state.db.call(find).await? {
+        (Some(widget_id), _) => {
+            let allowed = state.triggers.allows(widget_id);
+            if allowed {
+                state.hub.send(Event::Triggered { widget_id, name: name.into() });
+            }
+            allowed
+        }
+        (None, Some(integration)) if integration.config.takes_signals() => signal(&state, integration.id, &name),
+        _ => return Err(ApiError::not_found("widget")),
+    };
+    if !allowed {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Too many events at once. Slow down."));
     }
-    state.hub.send(Event::Triggered { widget_id, name: name.into() });
     Ok((StatusCode::NO_CONTENT, [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")]).into_response())
 }
 

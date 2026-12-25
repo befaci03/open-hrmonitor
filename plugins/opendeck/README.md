@@ -33,7 +33,7 @@ Made for small keys, independent of how the widget looks.
 | Colors | Text, accent and background, or the color of the effort zone for the last two |
 | Motion and alerts | Beat with your heart, flash above or below limits you set |
 | When offline | Dashes, the last reading, or your own message, after a delay you choose |
-| When pressed | Show the next value, open the widget, the dashboard or a link, or nothing |
+| When pressed | Show the next value, open the widget, the dashboard or a link, start an automation, or nothing |
 
 On a Stream Deck +, the action also works on the dials. Turn one to go through the values.
 

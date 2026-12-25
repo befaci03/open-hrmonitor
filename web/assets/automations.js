@@ -1,35 +1,76 @@
 import { api } from "./api.js";
 import { confirmAction, field, guarded, h, segmented, select, toast } from "./dom.js";
 import { triggerDrawing } from "./drawings.js";
+import { integrationPage, integrationsSection, signalLinkOf, takesEvents, takesSignals } from "./integrations.js";
 import { ago } from "./live.js";
 
-/** What can set an automation off. `lasts` marks those that also have an end. */
+/** What can set an automation off, by group. `lasts` marks those that also have an end. */
 const TRIGGERS = {
-  above: { label: "My heart rate goes above", lasts: true, start: { bpm: 150 } },
-  below: { label: "My heart rate drops below", lasts: true, start: { bpm: 60 } },
-  between: { label: "My heart rate is between", lasts: true, start: { low: 120, high: 150 } },
-  zone: { label: "I am in an effort zone", lasts: true, start: { from: 4, to: 5 } },
-  rise: { label: "My heart rate jumps up", start: { by: 25, within_s: 15 } },
-  fall: { label: "My heart rate falls quickly", start: { by: 25, within_s: 30 } },
-  record: { label: "I reach a new high for this session", start: {} },
-  measuring: { label: "I start measuring", lasts: true, start: {} },
-  stopped: { label: "I stop measuring", start: {} },
-  every: { label: "Every few minutes while measuring", start: { minutes: 15 } },
+  above: { group: "Heart rate", label: "My heart rate goes above", lasts: true, start: { bpm: 150 } },
+  below: { group: "Heart rate", label: "My heart rate drops below", lasts: true, start: { bpm: 60 } },
+  between: { group: "Heart rate", label: "My heart rate is between", lasts: true, start: { low: 120, high: 150 } },
+  exactly: { group: "Heart rate", label: "My heart rate is exactly", start: { bpm: 69 } },
+  rise: { group: "Heart rate", label: "My heart rate jumps up", start: { by: 25, within_s: 15 } },
+  fall: { group: "Heart rate", label: "My heart rate falls quickly", start: { by: 25, within_s: 30 } },
+  steady: { group: "Heart rate", label: "My heart rate stays steady", lasts: true, start: { by: 4, within_s: 30 } },
+  zone: { group: "Effort zones", label: "I am in an effort zone", lasts: true, start: { from: 4, to: 5 } },
+  zone_up: { group: "Effort zones", label: "I reach a harder zone", start: {} },
+  zone_down: { group: "Effort zones", label: "I drop to an easier zone", start: {} },
+  zone_time: { group: "Effort zones", label: "I spent some time in a zone", start: { from: 4, minutes: 10 } },
+  measuring: { group: "Session", label: "I start measuring", lasts: true, start: {} },
+  stopped: { group: "Session", label: "I stop measuring", start: {} },
+  record: { group: "Session", label: "I reach a new high for this session", start: {} },
+  low: { group: "Session", label: "I reach a new low for this session", start: {} },
+  every: { group: "Again and again", label: "Every few seconds or minutes while measuring", start: { minutes: 0, seconds: 30 } },
+  beats: { group: "Again and again", label: "After a number of heartbeats", start: { count: 1000 } },
+  hrv_below: { group: "Body and device", label: "My variability drops below", lasts: true, start: { ms: 20 } },
+  hrv_above: { group: "Body and device", label: "My variability goes above", lasts: true, start: { ms: 60 } },
+  battery_below: { group: "Body and device", label: "The battery of my device is below", lasts: true, start: { percent: 20 } },
+  connected: { group: "Body and device", label: "My device connects", lasts: true, start: {} },
+  disconnected: { group: "Body and device", label: "My device disconnects", start: {} },
+  signal: { group: "Other apps", label: "Another app sends a signal", start: { integration_id: 0, name: "" } },
 };
 
 const ACTIONS = {
-  widget: ["Play a widget animation", () => ({ type: "widget", widget_id: 0, event: "" })],
-  obs_scene: ["Switch the OBS scene", () => ({ type: "obs_scene", scene: "" })],
-  obs_source: ["Show or hide an OBS source", () => ({ type: "obs_source", scene: "", source: "", show: true })],
-  web: ["Open a link", () => ({ type: "web", method: "get", url: "", body: "" })],
+  widget: ["This server", "Play a widget animation", () => ({ type: "widget", widget_id: 0, event: "" })],
+  notice: ["This server", "Show a message on the dashboard", () => ({ type: "notice", text: "{bpm} BPM. Time to breathe!" })],
+  automation: ["This server", "Switch another automation on or off", () => ({ type: "automation", automation_id: 0, enabled: true })],
+  wait: ["This server", "Wait a moment", () => ({ type: "wait", ms: 5000 })],
+  obs_scene: ["OBS", "Switch the scene", () => ({ type: "obs_scene", scene: "" })],
+  obs_source: ["OBS", "Show or hide a source", () => ({ type: "obs_source", scene: "", source: "", show: true })],
+  obs_text: ["OBS", "Change the text of a source", () => ({ type: "obs_text", source: "", text: "{bpm} BPM" })],
+  obs_filter: ["OBS", "Turn a filter on or off", () => ({ type: "obs_filter", source: "", filter: "", enabled: true })],
+  obs_mute: ["OBS", "Mute or unmute", () => ({ type: "obs_mute", source: "", mute: true })],
+  obs_control: ["OBS", "Record, save a replay, stream", () => ({ type: "obs_control", command: "save_replay" })],
+  web: ["Other apps", "Send an HTTP request", () => ({ type: "web", method: "get", url: "", headers: [], body: "" })],
+  discord: ["Other apps", "Post to Discord", () => ({ type: "discord", url: "", text: "My heart is at {bpm} BPM!", name: "", card: true })],
+  integration: ["Other apps", "Send to an integration", () => ({ type: "integration", integration_id: 0, name: "", text: "" })],
 };
+const COMMANDS = [
+  ["save_replay", "Save the replay"], ["start_replay", "Start the replay buffer"], ["stop_replay", "Stop the replay buffer"],
+  ["start_record", "Start recording"], ["pause_record", "Pause recording"], ["resume_record", "Resume recording"], ["stop_record", "Stop recording"],
+  ["start_stream", "Start streaming"], ["stop_stream", "Stop streaming"],
+  ["start_camera", "Start the virtual camera"], ["stop_camera", "Stop the virtual camera"],
+];
+const METHODS = ["get", "post", "put", "patch", "delete"];
 
-const PLACEHOLDERS = "You can use {bpm}, {min}, {avg}, {max}, {percent}, {zone} and {zone_name}.";
+const PLACEHOLDERS = "You can use {bpm}, {min}, {avg}, {max}, {percent}, {zone}, {zone_name}, {hrv} and {battery}.";
 
-/** Starting points for the Open a link action. */
+/** A select with headings. `entries` are [key, group, label]. */
+function grouped(entries, value, props = {}) {
+  const groups = Map.groupBy(entries, ([, group]) => group);
+  const input = h("select", props, [...groups].map(([group, items]) => {
+    const options = items.map(([key, , label]) => h("option", { value: key }, label));
+    return group ? h("optgroup", { label: group }, options) : options;
+  }));
+  input.value = value;
+  return input;
+}
+
+/** Starting points for requests. */
 const SERVICES = {
   streamerbot: ["Streamer.bot", "http://127.0.0.1:7474/DoAction", '{"action": {"name": "Name of the action"}, "args": {"bpm": "{bpm}"}}'],
-  discord: ["Discord", "https://discord.com/api/webhooks/…", '{"content": "My heart is at {bpm} BPM!"}'],
+  ntfy: ["ntfy, a message to my phone", "https://ntfy.sh/your-topic", "My heart is at {bpm} BPM"],
   homeassistant: ["Home Assistant", "http://homeassistant.local:8123/api/webhook/…", '{"bpm": {bpm}, "zone": {zone}}'],
 };
 
@@ -40,7 +81,12 @@ const TEMPLATES = [
   ["Celebrate a new high", "New high", "record", { cooldown_s: 60 }, ["widget"], []],
   ["Jump scare", "Jump scare", "rise", { cooldown_s: 30 }, ["widget"], []],
   ["Show my camera while measuring", "Heart cam", "measuring", {}, ["obs_source"], ["obs_source"]],
+  ["Clip the scary moments", "Scary clip", "rise", { cooldown_s: 60 }, ["wait", "obs_control"], []],
+  ["Tell my Discord server", "Discord", "zone", { for_s: 10, cooldown_s: 300 }, ["discord"], []],
+  ["Charge my watch", "Charge me", "battery_below", {}, ["notice"], []],
 ];
+
+const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
 
 function describeTrigger({ trigger, for_s: wait }, zones) {
   const zone = (number) => zones.names[number - 1] || `zone ${number}`;
@@ -54,13 +100,44 @@ function describeTrigger({ trigger, for_s: wait }, zones) {
     record: () => "I reach a new high",
     measuring: () => "I am measuring",
     stopped: () => "I stop measuring",
-    every: () => (trigger.minutes === 1 ? "a minute has passed" : `${trigger.minutes} minutes have passed`),
+    exactly: () => `my heart rate is exactly ${trigger.bpm} BPM`,
+    steady: () => `my heart rate stays within ${trigger.by} BPM for ${trigger.within_s} seconds`,
+    zone_up: () => "I reach a harder zone",
+    zone_down: () => "I drop to an easier zone",
+    zone_time: () => `I spent ${count(trigger.minutes, "minute")} in ${zone(trigger.from)}${trigger.from < 5 ? " or harder" : ""}`,
+    low: () => "I reach a new low",
+    beats: () => `my heart beat another ${trigger.count} times`,
+    hrv_below: () => `my variability is below ${trigger.ms} ms`,
+    hrv_above: () => `my variability is above ${trigger.ms} ms`,
+    battery_below: () => `the battery is below ${trigger.percent} %`,
+    connected: () => "my device is connected",
+    disconnected: () => "my device disconnects",
+    signal: () => `an app sends “${trigger.name}”`,
+    every: () => `another ${[trigger.minutes && count(trigger.minutes, "minute"), trigger.seconds && count(trigger.seconds, "second")].filter(Boolean).join(" and ").replace(/^1 /, "")} went by`,
   }[trigger.type]();
   return wait && TRIGGERS[trigger.type].lasts ? `${text} for ${wait} ${wait === 1 ? "second" : "seconds"}` : text;
 }
 
-function describeAction(action, widgets) {
+function describeAction(action, { widgets, automations, integrations }) {
   switch (action.type) {
+    case "notice":
+      return `show “${action.text}”`;
+    case "wait":
+      return `wait ${count(action.ms / 1000, "second")}`;
+    case "automation":
+      return `switch ${automations.find(({ id }) => id === action.automation_id)?.name ?? "a deleted automation"} ${action.enabled ? "on" : "off"}`;
+    case "integration":
+      return `send “${action.name}” to ${integrations.find(({ id }) => id === action.integration_id)?.name ?? "a deleted integration"}`;
+    case "discord":
+      return "post to Discord";
+    case "obs_text":
+      return `change “${action.source}” in OBS`;
+    case "obs_filter":
+      return `turn “${action.filter}” ${action.enabled ? "on" : "off"} in OBS`;
+    case "obs_mute":
+      return `${action.mute ? "mute" : "unmute"} “${action.source}” in OBS`;
+    case "obs_control":
+      return `${COMMANDS.find(([key]) => key === action.command)[1].toLowerCase()} in OBS`;
     case "widget":
       return `play “${action.event}” in ${widgets.find(({ id }) => id === action.widget_id)?.name ?? "a deleted widget"}`;
     case "obs_scene":
@@ -72,20 +149,24 @@ function describeAction(action, widgets) {
   }
 }
 
-const joined = (parts) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]);
+const joined = (parts, word) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} ${word} ${parts.at(-1)}` : parts[0]);
 
-export function automationsPage(main, context, [id], signal) {
+export function automationsPage(main, context, [id, ...rest], signal) {
   const show = guarded(async () => {
-    const [automations, widgets] = await Promise.all([api.get("/automations"), api.get("/widgets")]);
+    if (id === "integration") {
+      await integrationPage(main, context, rest[0], signal);
+      return;
+    }
+    const [automations, widgets, integrations] = await Promise.all([api.get("/automations"), api.get("/widgets"), api.get("/integrations")]);
     if (signal.aborted) return;
     const automation = automations.find((candidate) => candidate.id === Number(id));
-    if (id === "new" || automation) editor(main, context, automation, widgets, signal);
-    else overview(main, context, automations, widgets, signal);
+    if (id === "new" || automation) editor(main, context, automation, { widgets, automations, integrations }, signal);
+    else overview(main, context, automations, { widgets, integrations }, signal);
   });
   show();
 }
 
-function overview(main, context, automations, widgets, signal) {
+function overview(main, context, automations, { widgets, integrations }, signal) {
   const list = h("ul", { class: "cards automations" });
 
   function card(automation) {
@@ -96,14 +177,15 @@ function overview(main, context, automations, widgets, signal) {
       await api.put(`/automations/${automation.id}`, { name, device_id, rule, enabled: enabled.checked });
       toast(enabled.checked ? "Automation is on." : "Automation is off.");
     }));
-    const does = (actions) => joined(actions.map((action) => describeAction(action, widgets)));
+    const link = rule.order === "all" ? "and" : "or";
+    const does = (actions, word = "and") => joined(actions.map((action) => describeAction(action, { widgets, automations, integrations })), word);
     const status = automation.active ? "Going on right now" : run ? `Last ran ${ago(Date.now() - run.at)}` : automation.enabled ? "Waiting" : "Off";
     return h(
       "li",
       { class: `card automation ${automation.enabled ? "" : "is-off"}` },
       triggerDrawing(rule.trigger, context.settings.zones),
       h("div", { class: "automation-head" }, h("h2", {}, h("a", { href: `#/automations/${automation.id}` }, automation.name)), enabled),
-      h("p", {}, `When ${describeTrigger(rule, context.settings.zones)}${rule.then.length ? `, ${does(rule.then)}` : ""}.`),
+      h("p", {}, `When ${describeTrigger(rule, context.settings.zones)}${rule.then.length ? `, ${does(rule.then, link)}` : ""}.`),
       rule.afterwards.length > 0 && h("p", {}, `Afterwards, ${does(rule.afterwards)}.`),
       h("p", { class: `status ${automation.active ? "status-on" : ""}` }, status),
       run?.error && h("p", { class: "problem" }, run.error),
@@ -142,6 +224,7 @@ function overview(main, context, automations, widgets, signal) {
         h("a", { class: "button", href: `#/automations/new/${index + 1}` }, label))),
     ),
     obsSettings(),
+    integrationsSection(context, integrations, signal),
   );
 }
 
@@ -186,20 +269,26 @@ function obsSettings() {
   );
 }
 
-function editor(main, context, automation, widgets, signal) {
+function editor(main, context, automation, { widgets, automations, integrations }, signal) {
+  const others = automations.filter((one) => one !== automation);
+  const senders = integrations.filter(takesSignals);
+  const receivers = integrations.filter(takesEvents);
   const [, name, type, extra, then, afterwards] = TEMPLATES[Number(location.hash.split("/")[3])] ?? TEMPLATES[0];
   const fresh = (kind) => {
-    const action = ACTIONS[kind][1]();
+    const action = ACTIONS[kind][2]();
     if (kind === "widget") action.widget_id = widgets[0]?.id ?? 0;
+    if (kind === "automation") action.automation_id = others[0]?.id ?? 0;
+    if (kind === "integration") action.integration_id = receivers[0]?.id ?? 0;
     return action;
   };
   const draft = structuredClone(automation) ?? {
     name,
     enabled: true,
     device_id: null,
-    rule: { trigger: { type, ...TRIGGERS[type].start }, for_s: 0, cooldown_s: 0, then: then.map(fresh), afterwards: afterwards.map(fresh), ...extra },
+    rule: { trigger: { type, ...TRIGGERS[type].start }, for_s: 0, cooldown_s: 0, only_from: 0, only_to: 0, chance: 100, max_runs: 0, order: "all", then: then.map(fresh), afterwards: afterwards.map(fresh), ...extra },
   };
   if (!automation && type === "measuring") draft.rule.afterwards[0].show = false;
+  if (!automation && type === "battery_below") draft.rule.then[0].text = "Your watch is at {battery} %. Charge it soon.";
   const { rule } = draft;
   let saved = JSON.stringify(draft);
   let scenes = null;
@@ -222,9 +311,10 @@ function editor(main, context, automation, widgets, signal) {
   for (const type of ["input", "change"]) when.addEventListener(type, () => queueMicrotask(draw));
   function showWhen() {
     const { trigger } = rule;
-    const kind = select(Object.entries(TRIGGERS).map(([key, { label }]) => [key, label]), trigger.type);
+    const kind = grouped(Object.entries(TRIGGERS).map(([key, { group, label }]) => [key, group, label]), trigger.type);
     kind.addEventListener("change", () => {
       rule.trigger = { type: kind.value, ...TRIGGERS[kind.value].start };
+      if (kind.value === "signal") rule.trigger.integration_id = senders[0]?.id ?? 0;
       showWhen();
       showAfterwards();
       when.querySelector("select").focus();
@@ -242,14 +332,28 @@ function editor(main, context, automation, widgets, signal) {
       zone: () => pair(field("From zone", zone("from")), field("To zone", zone("to"))),
       rise: () => pair(field("By (BPM)", number(trigger, "by", 5, 200)), field("Within (seconds)", number(trigger, "within_s", 2, 600))),
       fall: () => pair(field("By (BPM)", number(trigger, "by", 5, 200)), field("Within (seconds)", number(trigger, "within_s", 2, 600))),
-      every: () => field("Minutes", number(trigger, "minutes", 1, 1440)),
+      exactly: () => field("BPM", number(trigger, "bpm", 25, 250)),
+      steady: () => pair(field("Within (BPM)", number(trigger, "by", 1, 50)), field("For (seconds)", number(trigger, "within_s", 5, 600))),
+      zone_time: () => pair(field("Zone, or harder", zone("from")), field("Minutes in total", number(trigger, "minutes", 1, 1440))),
+      every: () => pair(field("Minutes", number(trigger, "minutes", 0, 1440)), field("Seconds", number(trigger, "seconds", 0, 86_400))),
+      beats: () => field("Heartbeats", number(trigger, "count", 1, 1_000_000)),
+      hrv_below: () => field("Milliseconds", number(trigger, "ms", 1, 500)),
+      hrv_above: () => field("Milliseconds", number(trigger, "ms", 1, 500)),
+      battery_below: () => field("Percent", number(trigger, "percent", 1, 100)),
+      signal: () => signalFields(trigger),
     }[trigger.type];
     const device = select(
       [["", "Whichever is measuring"], ...context.devices.map((one) => [one.id, one.name])],
       draft.device_id ?? "",
     );
     device.addEventListener("change", () => { draft.device_id = device.value ? Number(device.value) : null; });
-    const note = trigger.type === "record" && "The first minute of a session does not count, because nearly everything is a record then.";
+    const note = {
+      record: "The first minute of a session does not count, because nearly everything is a record then.",
+      low: "The first minute of a session does not count, because nearly everything is a record then.",
+      hrv_below: "Needs a sensor that sends single heartbeats, such as a chest strap.",
+      hrv_above: "Needs a sensor that sends single heartbeats, such as a chest strap.",
+      zone_time: "Counts once per session. Breaks in between are fine.",
+    }[trigger.type];
     const limits = ["above", "below", "between", "zone"].includes(trigger.type);
     when.replaceChildren(
       h("legend", {}, "When"),
@@ -258,17 +362,37 @@ function editor(main, context, automation, widgets, signal) {
       ...[fields?.()].filter(Boolean),
       h(
         "details",
-        { open: rule.for_s > 0 || rule.cooldown_s > 0 || draft.device_id !== null },
+        { open: rule.for_s > 0 || rule.cooldown_s > 0 || rule.only_from > 0 || rule.only_to > 0 || rule.chance < 100 || rule.max_runs > 0 || draft.device_id !== null },
         h("summary", {}, "More options"),
         h(
           "div",
           { class: "field-group" },
           TRIGGERS[trigger.type].lasts && field("Only after it held for (seconds)", number(rule, "for_s", 0, 3600), limits ? "It ends 3 BPM past the limit, so that a heart rate right at the edge does not switch things on and off." : undefined),
           field("Pause between two runs (seconds)", number(rule, "cooldown_s", 0, 86_400)),
+          pair(field("Only from (BPM)", number(rule, "only_from", 0, 250)), field("Only up to (BPM)", number(rule, "only_to", 0, 250), "0 means no limit.")),
+          pair(field("Chance (percent)", number(rule, "chance", 1, 100)), field("At most per session", number(rule, "max_runs", 0, 1000), "0 means no limit.")),
           field("Follow this device", device),
         ),
       ),
     );
+  }
+
+  function signalFields(trigger) {
+    if (!senders.length) return h("p", { class: "problem" }, "Add an integration first. It is at the bottom of the Automations page.");
+    const from = select(senders.map((one) => [one.id, one.name]), trigger.integration_id);
+    const name = bind(h("input", { required: true, maxLength: 32, pattern: "[a-z0-9_\\-]+", spellcheck: false }), trigger, "name");
+    const link = h("p", { class: "hint signal-link" });
+    const show = () => {
+      const sender = senders.find((one) => one.id === trigger.integration_id);
+      link.textContent = sender ? `The app sends this signal, or opens ${signalLinkOf(sender, trigger.name)}` : "";
+    };
+    from.addEventListener("change", () => {
+      trigger.integration_id = Number(from.value);
+      show();
+    });
+    name.addEventListener("input", show);
+    show();
+    return h("div", { class: "field-group" }, h("div", { class: "pair-fields" }, field("From", from), field("Signal", name)), link);
   }
 
   const scenesList = h("datalist", { id: "obs-scenes" });
@@ -282,6 +406,44 @@ function editor(main, context, automation, widgets, signal) {
       if (!signal.aborted) toast(`${error.message} You can still type the names.`, "error");
     }
   };
+
+  const onOff = (action, key, yes, no) => segmented("What to do", [["true", yes], ["false", no]], String(action[key]), (value) => { action[key] = value === "true"; });
+
+  function methodPicker(action, repaint) {
+    const method = select(METHODS.map((name) => [name, name.toUpperCase()]), action.method);
+    method.addEventListener("change", () => {
+      action.method = method.value;
+      repaint();
+    });
+    return method;
+  }
+
+  function headerFields(action, repaint) {
+    const { headers } = action;
+    return h(
+      "details",
+      { open: headers.length > 0 },
+      h("summary", {}, "Headers"),
+      h(
+        "div",
+        { class: "field-group" },
+        headers.map((header, index) => h(
+          "div",
+          { class: "header-row" },
+          bind(h("input", { required: true, maxLength: 100, pattern: "[A-Za-z0-9_\\-]+", placeholder: "Authorization", "aria-label": `Name of header ${index + 1}`, spellcheck: false }), header, "name"),
+          bind(h("input", { maxLength: 2000, placeholder: "Bearer …", "aria-label": `Value of header ${index + 1}`, spellcheck: false, autocomplete: "off" }), header, "value"),
+          h("button", { type: "button", class: "button button-small button-quiet", "aria-label": `Remove header ${index + 1}`, onclick: () => {
+            headers.splice(index, 1);
+            repaint();
+          } }, "✕"),
+        )),
+        headers.length < 10 && h("button", { type: "button", class: "button button-small", onclick: () => {
+          headers.push({ name: "", value: "" });
+          repaint();
+        } }, "Add header"),
+      ),
+    );
+  }
 
   function actionFields(action, repaint) {
     if (action.type === "widget") {
@@ -299,7 +461,7 @@ function editor(main, context, automation, widgets, signal) {
         names,
         h("p", { class: "hint" }, events.length
           ? `This widget waits for: ${events.join(", ")}.`
-          : "No animation in this widget waits for an event yet. Open the widget, add an animation and set its speed to “When another app triggers it”."),
+          : "No animation in this widget waits for an event yet. Open the widget, add an animation and choose “When another app triggers it”."),
       ];
     }
     if (action.type === "web") {
@@ -312,15 +474,65 @@ function editor(main, context, automation, widgets, signal) {
       });
       return [
         field("Fill in an example for", service),
-        segmented("Method", [["get", "GET"], ["post", "POST"]], action.method, (method) => {
-          action.method = method;
-          repaint();
-        }),
+        field("Method", methodPicker(action, repaint)),
         field("Link", bind(h("input", { type: "url", required: true, maxLength: 4000, spellcheck: false }), action, "url"), PLACEHOLDERS),
-        action.method === "post" && field("Content", bind(h("textarea", { class: "code", rows: 3, maxLength: 4000, spellcheck: false }), action, "body"), "JSON is recognized by itself."),
+        headerFields(action, repaint),
+        action.method !== "get" && field("Content", bind(h("textarea", { class: "code", rows: 3, maxLength: 4000, spellcheck: false }), action, "body"), "JSON is recognized by itself."),
       ];
     }
+    if (action.type === "notice") return [field("Message", bind(h("input", { required: true, maxLength: 200 }), action, "text"), PLACEHOLDERS)];
+    if (action.type === "wait") {
+      const seconds = h("input", { type: "number", required: true, min: 0.1, max: 300, step: 0.1, value: action.ms / 1000 });
+      seconds.addEventListener("input", () => { action.ms = Math.round(Number(seconds.value) * 1000); });
+      return [field("Seconds", seconds, "What comes next in this list has to wait. Try it now waits 2 seconds at most.")];
+    }
+    if (action.type === "automation") {
+      if (!others.length) return [h("p", { class: "problem" }, "There is no other automation yet.")];
+      const which = select(others.map((one) => [one.id, one.name]), action.automation_id);
+      which.addEventListener("change", () => { action.automation_id = Number(which.value); });
+      return [field("Automation", which), onOff(action, "enabled", "Switch on", "Switch off")];
+    }
+    if (action.type === "integration") {
+      if (!receivers.length) return [h("p", { class: "problem" }, "Add an integration first. It is at the bottom of the Automations page.")];
+      const to = select(receivers.map((one) => [one.id, one.name]), action.integration_id);
+      to.addEventListener("change", () => {
+        action.integration_id = Number(to.value);
+        repaint();
+      });
+      const isDeck = receivers.find((one) => one.id === action.integration_id)?.config.kind === "deck";
+      return [
+        h("div", { class: "pair-fields" }, field("Integration", to), field("Event name", bind(h("input", { required: true, maxLength: 32, pattern: "[a-z0-9_\\-]+", spellcheck: false }), action, "name"))),
+        isDeck
+          ? h("p", { class: "hint" }, "Plays the animations with this event name on keys that show the widget of the integration.")
+          : field("Text", bind(h("input", { maxLength: 4000 }), action, "text"), PLACEHOLDERS),
+      ];
+    }
+    if (action.type === "discord") {
+      const card = h("input", { type: "checkbox", checked: action.card });
+      card.addEventListener("change", () => { action.card = card.checked; });
+      return [
+        field("Webhook link", bind(h("input", { type: "url", required: true, maxLength: 500, spellcheck: false, placeholder: "https://discord.com/api/webhooks/…" }), action, "url"), "In Discord, open the settings of a channel, then Integrations, Webhooks."),
+        field("Message", bind(h("textarea", { rows: 2, required: true, maxLength: 1900 }), action, "text"), PLACEHOLDERS),
+        field("Name", bind(h("input", { maxLength: 80, placeholder: "The name of the webhook" }), action, "name")),
+        field("On a card in the color of the effort zone", card),
+      ];
+    }
+    if (action.type === "obs_control") {
+      const command = select(COMMANDS, action.command);
+      command.addEventListener("change", () => { action.command = command.value; });
+      return [field("Do this", command)];
+    }
     loadScenes();
+    if (["obs_text", "obs_filter", "obs_mute"].includes(action.type)) {
+      const all = [...new Set(scenes?.flatMap((one) => one.sources) ?? [])];
+      const names = h("datalist", { id: `all-${Math.random().toString(36).slice(2)}` }, all.map((value) => h("option", { value })));
+      const source = field("Source", bind(h("input", { required: true, maxLength: 200, list: names.id }), action, "source"));
+      return [names, {
+        obs_text: () => [source, field("Text", bind(h("input", { maxLength: 4000 }), action, "text"), PLACEHOLDERS)],
+        obs_filter: () => [h("div", { class: "pair-fields" }, source, field("Filter", bind(h("input", { required: true, maxLength: 200 }), action, "filter"))), onOff(action, "enabled", "Turn on", "Turn off")],
+        obs_mute: () => [source, onOff(action, "mute", "Mute", "Unmute")],
+      }[action.type]()].flat();
+    }
     const scene = bind(h("input", { required: true, maxLength: 200, list: "obs-scenes" }), action, "scene");
     if (action.type === "obs_scene") return [field("Scene", scene, "Reach OBS through the settings at the bottom of the Automations page.")];
     const sources = h("datalist", { id: `sources-${Math.random().toString(36).slice(2)}` });
@@ -332,13 +544,19 @@ function editor(main, context, automation, widgets, signal) {
     return [
       h("div", { class: "pair-fields" }, field("Scene", scene), field("Source", source)),
       sources,
-      segmented("What to do", [["true", "Show"], ["false", "Hide"]], String(action.show), (value) => { action.show = value === "true"; }),
+      onOff(action, "show", "Show", "Hide"),
     ];
+  }
+
+  function orderPicker() {
+    const order = select([["all", "Do all of them, one after the other"], ["random", "Do one of them by chance"], ["turns", "Do one of them, taking turns"]], rule.order);
+    order.addEventListener("change", () => { rule.order = order.value; });
+    return order;
   }
 
   function actionList(box, title, intro, actions) {
     const repaint = () => actionList(box, title, intro, actions);
-    const add = select([["", "Add something to do"], ...Object.entries(ACTIONS).map(([key, [label]]) => [key, label])], "", { "aria-label": `${title}: add something to do` });
+    const add = grouped([["", "", "Add something to do"], ...Object.entries(ACTIONS).map(([key, [group, label]]) => [key, group, label])], "", { "aria-label": `${title}: add something to do` });
     add.addEventListener("change", () => {
       actions.push(fresh(add.value));
       repaint();
@@ -350,16 +568,20 @@ function editor(main, context, automation, widgets, signal) {
       if (errors.length) errors.forEach((error) => toast(error, "error"));
       else toast("That worked.");
     });
-    box.replaceChildren(
+    box.replaceChildren(...[
       h("legend", {}, title),
       ...(intro ? [h("p", { class: "intro" }, intro)] : []),
       ...actions.map((action, index) => h(
         "div",
-        { class: "motion", role: "group", "aria-label": ACTIONS[action.type][0] },
+        { class: "motion", role: "group", "aria-label": ACTIONS[action.type][1] },
         h(
           "div",
           { class: "automation-head" },
-          h("h3", {}, ACTIONS[action.type][0]),
+          h("h3", {}, ACTIONS[action.type][1]),
+          index > 0 && h("button", { type: "button", class: "button button-small button-quiet", onclick: () => {
+            [actions[index - 1], actions[index]] = [actions[index], actions[index - 1]];
+            repaint();
+          } }, "Move up"),
           h("button", { type: "button", class: "button button-small button-quiet", onclick: () => {
             actions.splice(index, 1);
             repaint();
@@ -367,8 +589,9 @@ function editor(main, context, automation, widgets, signal) {
         ),
         actionFields(action, repaint),
       )),
+      actions === rule.then && actions.length > 1 && field("When there are several", orderPicker()),
       h("div", { class: "row" }, actions.length < 10 && add, actions.length > 0 && h("button", { type: "button", class: "button", onclick: attempt }, "Try it now")),
-    );
+    ].filter(Boolean));
   }
 
   const thenBox = h("fieldset", {});

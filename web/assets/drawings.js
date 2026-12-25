@@ -42,6 +42,32 @@ function story(trigger, zones) {
       return { course: hill(trigger.bpm - 24, trigger.bpm + 18), limits: [trigger.bpm], hot: { low: trigger.bpm } };
     case "below":
       return { course: hill(trigger.bpm + 24, trigger.bpm - 14), limits: [trigger.bpm], hot: { high: trigger.bpm } };
+    case "exactly":
+      return { course: [trigger.bpm - 14, trigger.bpm - 9, trigger.bpm, trigger.bpm + 8, trigger.bpm + 12], limits: [trigger.bpm], dots: [0.5] };
+    case "steady":
+      return { course: [104, 88, 110, 92, 93, 92, 93, 92, 93], hot: { start: 0.42, end: 1 } };
+    case "zone_up":
+      return { course: [92, 94, 93, 118, 120, 119], limits: [106], names: ["Zone"], hot: { low: 106 } };
+    case "zone_down":
+      return { course: [118, 120, 119, 94, 92, 93], limits: [106], names: ["Zone"], hot: { high: 106 } };
+    case "zone_time": {
+      const low = from(trigger.from);
+      return { course: [low - 14, low + 8, low + 10, low - 9, low - 7, low + 9, low + 12], limits: [low], hot: { low }, dots: [0.92] };
+    }
+    case "low":
+      return { course: [92, 78, 90, 74, 88, 84, 62, 66], limits: [74], names: ["Low"], hot: { high: 73 } };
+    case "battery_below":
+      return { course: [96, 88, 79, 70, 58, 44, 30], limits: [44], names: [`${trigger.percent} %`], hot: { high: 44 } };
+    case "hrv_below":
+      return { course: hill(trigger.ms + 20, Math.max(1, trigger.ms - 12)), limits: [trigger.ms], hot: { high: trigger.ms } };
+    case "hrv_above":
+      return { course: hill(Math.max(1, trigger.ms - 20), trigger.ms + 16), limits: [trigger.ms], hot: { low: trigger.ms } };
+    case "connected":
+      return { course: [88, 92, 89, 94, 90, 93], start: 0.35, dots: [0.35], hot: {} };
+    case "disconnected":
+      return { course: [90, 94, 89, 92, 90, 93], end: 0.65, dots: [0.65] };
+    case "signal":
+      return { course: [88, 92, 89, 94, 90, 93, 89], dots: [0.5] };
     case "between":
     case "zone": {
       const [low, high] = trigger.type === "between"

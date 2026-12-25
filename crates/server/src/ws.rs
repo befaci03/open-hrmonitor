@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use hrm_protocol::{
     BPM_RANGE, DeviceMessage, DeviceReply, ErrorCode, MAX_HISTORY_BATCH, RecentPoint, Sample, ViewerEvent,
-    ViewerMessage,
+    ViewerMessage, is_event_name,
 };
 use rusqlite::params;
 use serde::Serialize;
@@ -20,6 +20,7 @@ use crate::auth::{self, Session, TokenHash};
 use crate::db::{self, Widget};
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Battery, Event};
+use crate::integrations::{Connected, signal};
 use crate::{AppState, now_ms, pictures};
 
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -271,7 +272,7 @@ pub async fn widget(State(state): State<AppState>, upgrade: WebSocketUpgrade) ->
                 let widget = state.db.call(move |db| db::widget_by_token(db, &token)).await.ok().flatten();
                 widget.map(|widget| Viewer::Widget { widget: Box::new(widget), inline_pictures })
             }
-            None => None,
+            _ => None,
         };
         match viewer {
             Some(viewer) => viewer_session(state, socket, viewer).await,
@@ -333,6 +334,11 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
         let _ = send(&mut socket, &unauthorized_viewer()).await;
         return;
     };
+    let deck = match &viewer {
+        Viewer::Widget { widget, .. } => widget.integration_id,
+        Viewer::Dashboard(_) => None,
+    };
+    let _connected = deck.map(|id| Connected::new(&state, id));
     let mut outbox = snapshot(&state, &viewer).await;
     let mut ping = tokio::time::interval(PING_EVERY);
     let mut last_heard = Instant::now();
@@ -348,7 +354,15 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
         tokio::select! {
             message = socket.recv() => match message {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
-                Some(Ok(_)) => last_heard = Instant::now(),
+                Some(Ok(message)) => {
+                    last_heard = Instant::now();
+                    if let (Some(id), Message::Text(text)) = (deck, message)
+                        && let Ok(ViewerMessage::Signal { name }) = serde_json::from_str(&text)
+                        && is_event_name(&name)
+                    {
+                        signal(&state, id, &name);
+                    }
+                }
             },
             _ = ping.tick() => {
                 if last_heard.elapsed() > DEAD_AFTER || socket.send(Message::Ping(Default::default())).await.is_err() {
@@ -369,6 +383,18 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
                 Ok(Event::AutomationsChanged) if matches!(viewer, Viewer::Dashboard(_)) => {
                     outbox.push(ViewerEvent::AutomationsChanged);
                 }
+                Ok(Event::Notice(text)) if matches!(viewer, Viewer::Dashboard(_)) => {
+                    outbox.push(ViewerEvent::Notice { text: text.to_string() });
+                }
+                Ok(Event::IntegrationsChanged | Event::IntegrationsEdited)
+                    if matches!(viewer, Viewer::Dashboard(_)) =>
+                {
+                    outbox.push(ViewerEvent::IntegrationsChanged);
+                }
+                Ok(Event::IntegrationsEdited) => needs_refresh = deck.is_some(),
+                Ok(Event::Sent { integration_id, name, .. }) if deck == Some(integration_id) => {
+                    outbox.push(ViewerEvent::Event { name: name.to_string() });
+                }
                 Ok(Event::WidgetChanged(id)) => {
                     needs_refresh = matches!(&viewer, Viewer::Widget { widget, .. } if widget.id == id);
                 }
@@ -385,7 +411,11 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
                 }
                 Err(RecvError::Lagged(_)) => {
                     if matches!(viewer, Viewer::Dashboard(_)) {
-                        outbox.extend([ViewerEvent::DevicesChanged, ViewerEvent::AutomationsChanged]);
+                        outbox.extend([
+                            ViewerEvent::DevicesChanged,
+                            ViewerEvent::AutomationsChanged,
+                            ViewerEvent::IntegrationsChanged,
+                        ]);
                     }
                     needs_refresh = true;
                 }

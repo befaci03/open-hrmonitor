@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 use hrm_protocol::MDNS_SERVICE;
 use hrm_server::automations::run_automations;
 use hrm_server::db::{self, Db};
+use hrm_server::integrations::run_integrations;
 use hrm_server::{AppState, Options, network, router, run_housekeeping, run_watch};
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use tokio::net::TcpListener;
@@ -137,6 +138,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(run_housekeeping(state.clone()));
     tokio::spawn(run_watch(state.clone()));
     tokio::spawn(run_automations(state.clone()));
+    tokio::spawn(run_integrations(state.clone()));
     // Readings are tiny. Do not let the network stack wait for more to fill a packet.
     let listener = listener.tap_io(|stream| {
         let _ = stream.set_nodelay(true);

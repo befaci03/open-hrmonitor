@@ -12,6 +12,8 @@ device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, wid
 - **`hub.rs`** knows who is measuring, picks the active device and tells every viewer.
 - **Automations**: `rules.rs` decides when, without any side effects, so it is easy to test.
   `automations.rs` listens to the hub and does things, `obs.rs` talks to OBS.
+- **Integrations**: `integrations.rs` holds the conversation with an app and the WebSocket protocols,
+  `rtc.rs` does the same over WebRTC, and `discord.rs` talks to the Discord app.
 - **A widget is a layout**: a canvas with elements. Default styles are turned into one on the server
   (`Preset::layout`), so the two renderers only ever draw layouts: `widget-view.js`, `drawers.js`,
   `paint.js` and `motion.js` in browsers, and `render.rs`, `paint.rs` and `motion.rs` on keys.
@@ -68,6 +70,12 @@ to `STYLES` in `web/assets/widgets.js`.
 `crates/protocol/src/widget.rs` and to `SHAPES` in `element-panel.js`.
 
 **A sound**: add it to `Voice` in `crates/protocol/src/widget.rs` and to `web/assets/sounds.js`.
+
+**A trigger**: add it to `Trigger` in `rules.rs`, to `TRIGGERS`, `describeTrigger` and the fields in
+`web/assets/automations.js`, and give it a picture in `drawings.js`.
+
+**An action**: add it to `Action` in `rules.rs`, do it in `perform` in `automations.rs`, and add it to
+`ACTIONS`, `describeAction` and `actionFields` in `web/assets/automations.js`.
 
 **An icon or the banner**: change the drawings in `assets/brand` and run `bun assets/brand/render.ts`. It
 makes the favicon, the app icon and the banners. The Android icons are the same drawing, copied into

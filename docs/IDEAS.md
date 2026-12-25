@@ -22,7 +22,6 @@ Not promises, just what could come next. Pick one, or open an issue with your ow
 ## For games and other apps
 
 - **VRChat** through OSC, for avatars that show your pulse.
-- **Discord** status with your heart rate.
 - **MQTT**, so that Home Assistant gets readings right away instead of asking for them.
 
 ## For devices

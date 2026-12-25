@@ -115,15 +115,73 @@ Start with the token, which is the last part of the widget link:
 | `event` | Another app triggered the event `name` |
 | `error` | As above |
 
-The dashboard uses `/ws/live`, which has the same messages plus `devices_changed`,
-`settings_changed` and `automations_changed`. It needs a signed-in session from the same origin.
+Links of a Stream Deck/OpenDeck integration work here too. They may also send
+`{ "type": "signal", "name": "…" }` to start automations.
+
+The dashboard uses `/ws/live`, which has the same messages plus `devices_changed`, `settings_changed`,
+`automations_changed`, `integrations_changed` and `notice` with a `text` to show. It needs a signed-in session from the same origin.
+
+## Integrations
+
+For [custom integrations](INTEGRATIONS.md#custom). The token is in the link, so there is nothing to send first.
+Every message is an object with a `type`. Skip types and fields that you do not know, there may be more later.
+
+| You get | |
+| --- | --- |
+| `hello` | First, and again when settings change: `version` (1), the `name` of the integration, `zones`, `alert_low` and `alert_high` |
+| `reading` | Everything from `hr` [above](#widgets-wswidget), plus `percent` of the maximum heart rate, `zone_name` and `zone_color` |
+| `idle` | Nobody is measuring |
+| `event` | An automation sent `name` and `text` |
+| `pong` | Answer to `ping` |
+| `error` | `message` says what was wrong. The connection stays open. |
+
+| You send | |
+| --- | --- |
+| `signal` | Starts the automations that wait for `name`: up to 32 lowercase letters, digits, dashes and underscores, and at most 20 per second |
+| `ping` | If you want to check the connection |
+
+The server hangs up when the integration is deleted, switched off, set up differently or gets a new link.
+Connecting again then fails with 404. Up to 20 apps can share a link.
+
+**WebSockets**, `/ws/integration/{token}`:
+
+| Protocol | You get | You send |
+| --- | --- | --- |
+| JSON | Text | Text |
+| JSON+msgpack | Binary, one msgpack map per message | msgpack or JSON text |
+| JSON+zlib-stream | Binary, one zlib stream for the whole connection | JSON text |
+
+With zlib-stream, keep one inflater for as long as you are connected and feed it every message. Each of them
+ends with a sync flush, so there is always a whole JSON object to read:
+
+```python
+import json, zlib
+inflater = zlib.decompressobj()
+def on_message(data: bytes):
+    return json.loads(inflater.decompress(data))
+```
+
+**WebRTC**, `/rtc/{token}`: open a data channel, wait until the candidates are in your offer and send it with
+POST. The answer comes back with status 201. Messages are JSON text on every channel you open.
+
+```js
+const peer = new RTCPeerConnection();
+peer.createDataChannel("heart").onmessage = ({ data }) => console.log(JSON.parse(data));
+await peer.setLocalDescription();
+while (peer.iceGatheringState !== "complete") await new Promise((done) => setTimeout(done, 50));
+const response = await fetch(link, { method: "POST", body: peer.localDescription.sdp });
+await peer.setRemoteDescription({ type: "answer", sdp: await response.text() });
+```
+
+This works in your own network: there is no relay for the way through a router. Browsers only let pages from
+`https` or `localhost` reach a server at home.
 
 ## Plain HTTP
 
 | | |
 | --- | --- |
 | `GET /w/{token}/bpm.json`, `GET /w/{token}/bpm.txt` | Current reading of a widget |
-| `GET` or `POST /hook/{secret}/{event}` | Trigger an event: up to 32 letters, digits and dashes, and at most 20 per second |
+| `GET` or `POST /hook/{secret}/{event}` | Trigger an event of a widget, or send a signal of an integration: up to 32 lowercase letters, digits and dashes, and at most 20 per second |
 | `GET /healthz` | Answers `ok` |
 
 `/api` belongs to the dashboard, needs its session cookie and may change at any time.

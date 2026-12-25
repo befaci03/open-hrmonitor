@@ -1,6 +1,6 @@
 //! Keeps track of what every source is measuring and fans it out to dashboards and widgets.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use hrm_protocol::Sample;
@@ -64,6 +64,23 @@ pub enum Event {
     Triggered {
         widget_id: i64,
         name: Arc<str>,
+    },
+    /// An automation has something to say on the dashboard.
+    Notice(Arc<str>),
+    /// Somebody created, changed or removed an integration.
+    IntegrationsEdited,
+    /// An app connected to an integration or left it, or something went wrong there.
+    IntegrationsChanged,
+    /// An app has something to say through its integration.
+    Signalled {
+        integration_id: i64,
+        name: Arc<str>,
+    },
+    /// An automation has something to say to an app.
+    Sent {
+        integration_id: i64,
+        name: Arc<str>,
+        text: Arc<str>,
     },
     /// Somebody created, changed or removed an automation.
     AutomationsEdited,
@@ -348,6 +365,11 @@ impl Hub {
 
     pub fn is_online(&self, device_id: i64) -> bool {
         self.lock().connections.contains_key(&device_id)
+    }
+
+    /// Everything that is connected right now.
+    pub fn online(&self) -> HashSet<i64> {
+        self.lock().connections.keys().copied().collect()
     }
 
     /// Mark a device online until the returned guard is dropped.

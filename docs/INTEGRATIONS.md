@@ -3,6 +3,67 @@
 This page is about other apps that want something from Open HR Monitor. For the other way around, such as
 switching OBS scenes when your heart races, see [AUTOMATIONS.md](AUTOMATIONS.md).
 
+There are two ways: [the links of a widget](#the-links-of-a-widget) for quick things, and
+[integrations](#integrations) for apps that stay connected.
+
+## Integrations
+
+Add one at the bottom of the **Automations** page. Each has a link of its own, so you can switch one off or
+give it a new link without touching the others.
+
+| Type | |
+| --- | --- |
+| **Stream Deck/OpenDeck** | A link for your keys. Automations can play animations on them, and a key press can start an automation. |
+| **Custom** | A lasting connection for your own programs. They get every reading and events from automations, and may send signals that start automations. |
+| **Discord status** | Shows your heart rate below your name in Discord while you measure |
+
+Whoever has a link can follow your heart rate. **Create a new link** locks everybody else out.
+
+### Stream Deck/OpenDeck
+
+1. Add the integration and choose the widget it should show.
+2. Copy its link into **Widget link, all keys** in the settings of any key.
+3. To start automations with a key, set **When pressed** to **Send a signal to automations** and enter a
+   name. Then create an automation with **Another app sends a signal** and the same name.
+
+### Custom
+
+Messages are the same with every protocol. [PROTOCOL.md](PROTOCOL.md#integrations) lists them.
+
+| Protocol | Good for |
+| --- | --- |
+| **WebSockets JSON** | Nearly everything. Start here. |
+| **WebSockets JSON+msgpack** | Programs that already use msgpack |
+| **WebSockets JSON+zlib-stream** | The least traffic: a reading takes a fraction of its size |
+| **WebRTC** | Web pages and games that want data channels |
+
+With [Bun](https://bun.sh), or in any browser:
+
+```js
+const socket = new WebSocket("ws://localhost:7373/ws/integration/<token>");
+socket.onmessage = ({ data }) => {
+  const message = JSON.parse(data);
+  if (message.type === "reading") console.log(`${message.bpm} BPM, ${message.zone_name}`);
+  if (message.type === "event") console.log(`An automation says ${message.name}: ${message.text}`);
+};
+// Starts the automations that wait for the signal "boo".
+socket.onopen = () => socket.send(JSON.stringify({ type: "signal", name: "boo" }));
+```
+
+Apps that can only open a link send signals with `http://localhost:7373/hook/<token>/boo`.
+
+### Discord status
+
+1. Create an application at [discord.com/developers](https://discord.com/developers/applications). Its name
+   is what Discord shows, so call it something like "Heart rate".
+2. Copy the **Application ID** from **General Information** into the integration.
+
+Discord has to run on the same computer as the server, as an app and not in the browser. It takes a new
+status every 15 seconds at most, and removes it when you stop measuring. Everyone who can see your profile
+sees it.
+
+## The links of a widget
+
 Every widget has two links, both on its page in the dashboard:
 
 | | Can | Cannot |
@@ -81,8 +142,8 @@ Then turn the lights red above 150 BPM, or call `rest_command.heart_party` when 
 
 ## OpenDeck and Stream Deck
 
-The [plugin](../plugins/opendeck/README.md) shows your heart rate. To trigger an animation with a key,
-use any action that sends a web request to the trigger link.
+The [plugin](../plugins/opendeck/README.md) shows your heart rate. With the link of a
+[Stream Deck/OpenDeck integration](#stream-deckopendeck), its keys can start automations as well.
 
 ## Scripts and status bars
 

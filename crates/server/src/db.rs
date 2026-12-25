@@ -10,11 +10,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ApiResult;
 use crate::hub::Tuning;
+use crate::integrations::{self, Integration};
 use crate::obs::Obs;
 use crate::rules::Rule;
 
 /// Goes up with every change to the tables. Older servers refuse newer databases.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -75,7 +76,15 @@ CREATE TABLE IF NOT EXISTS obs (
     address  TEXT NOT NULL,
     password TEXT NOT NULL
 ) STRICT;
-PRAGMA user_version = 3;
+CREATE TABLE IF NOT EXISTS integrations (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    name      TEXT NOT NULL,
+    enabled   INTEGER NOT NULL,
+    token     TEXT NOT NULL UNIQUE,
+    device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL,
+    config    TEXT NOT NULL
+) STRICT;
+PRAGMA user_version = 4;
 ";
 
 #[derive(Clone)]
@@ -123,6 +132,9 @@ pub struct Widget {
     pub hook_token: String,
     pub device_id: Option<i64>,
     pub config: WidgetConfig,
+    /// Set when a Stream Deck looks at this widget through a link of its own.
+    #[serde(skip)]
+    pub integration_id: Option<i64>,
 }
 
 impl Widget {
@@ -137,6 +149,7 @@ impl Widget {
             hook_token: row.get(3)?,
             device_id: row.get(4)?,
             config: parse_or_default(&config, "a widget"),
+            integration_id: None,
         })
     }
 }
@@ -489,8 +502,26 @@ pub fn widget_by_id(db: &Connection, id: i64) -> rusqlite::Result<Option<Widget>
 }
 
 pub fn widget_by_token(db: &Connection, token: &str) -> rusqlite::Result<Option<Widget>> {
-    db.query_row(&format!("SELECT {} FROM widgets WHERE token = ?1", Widget::COLUMNS), [token], Widget::from_row)
-        .optional()
+    let query = format!("SELECT {} FROM widgets WHERE token = ?1", Widget::COLUMNS);
+    if let Some(widget) = db.query_row(&query, [token], Widget::from_row).optional()? {
+        return Ok(Some(widget));
+    }
+    // Not the link of a widget, but maybe that of a Stream Deck.
+    let Some(Integration { id, name, token, device_id, config: integrations::Config::Deck { widget_id }, .. }) =
+        integration_by_token(db, token)?
+    else {
+        return Ok(None);
+    };
+    let shown = widget_id.map(|id| widget_by_id(db, id)).transpose()?.flatten();
+    Ok(Some(Widget {
+        id: shown.as_ref().map_or(0, |widget| widget.id),
+        name,
+        token,
+        hook_token: String::new(),
+        device_id: device_id.or(shown.as_ref().and_then(|widget| widget.device_id)),
+        config: shown.map(|widget| widget.config).unwrap_or_default(),
+        integration_id: Some(id),
+    }))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -514,6 +545,35 @@ pub fn automations(db: &Connection) -> rusqlite::Result<Vec<Automation>> {
         Ok(rule.ok().map(|rule| Automation { id, name, enabled, device_id, rule }))
     })?;
     rows.filter_map(Result::transpose).collect()
+}
+
+pub fn switch_automation(db: &Connection, id: i64, enabled: bool) -> rusqlite::Result<usize> {
+    db.execute("UPDATE automations SET enabled = ?2 WHERE id = ?1", params![id, enabled])
+}
+
+fn read_integration(row: &Row) -> rusqlite::Result<Option<Integration>> {
+    let (id, config): (i64, String) = (row.get(0)?, row.get(5)?);
+    let config = serde_json::from_str(&config)
+        .inspect_err(|error| tracing::error!("integration {id} cannot be read and does not run: {error}"));
+    let (name, enabled, token, device_id) = (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
+    Ok(config.ok().map(|config| Integration { id, name, enabled, token, device_id, config }))
+}
+
+pub fn integrations(db: &Connection) -> rusqlite::Result<Vec<Integration>> {
+    let mut statement =
+        db.prepare_cached("SELECT id, name, enabled, token, device_id, config FROM integrations ORDER BY id")?;
+    let rows = statement.query_map([], read_integration)?;
+    rows.filter_map(Result::transpose).collect()
+}
+
+/// Only while it is switched on.
+pub fn integration_by_token(db: &Connection, token: &str) -> rusqlite::Result<Option<Integration>> {
+    db.prepare_cached(
+        "SELECT id, name, enabled, token, device_id, config FROM integrations WHERE token = ?1 AND enabled",
+    )?
+    .query_row([token], read_integration)
+    .optional()
+    .map(Option::flatten)
 }
 
 pub fn obs(db: &Connection) -> rusqlite::Result<Obs> {

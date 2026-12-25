@@ -7,6 +7,7 @@ it.
 - [OBS and Streamlabs](#obs-and-streamlabs)
 - [OpenDeck](#opendeck)
 - [Automations](#automations)
+- [Integrations](#integrations)
 - [Only the browser](#only-the-browser)
 
 ## OBS and Streamlabs
@@ -43,6 +44,15 @@ the lights. Ask what should happen and when, then guide them through **Automatio
 now**.
 
 For OBS scenes, they turn on the WebSocket server in OBS and type its password into the dashboard themselves.
+
+## Integrations
+
+Guide: `docs/INTEGRATIONS.md`
+
+At the bottom of **Automations**, **Add integration** connects a Stream Deck whose keys start automations, their
+own programs, or a status in Discord. For the Discord status, they create an application on Discord's website
+themselves and need nothing but its ID. Never ask for a bot token: it is not needed. Tell them that everyone who
+sees their profile will see their heart rate.
 
 ## Only the browser
 

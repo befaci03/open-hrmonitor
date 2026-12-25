@@ -796,6 +796,7 @@ input[type="color"] {
 }
 
 .automation-head h3 {
+  margin-right: auto;
   font-size: 16px;
 }
 
@@ -814,6 +815,51 @@ input[type="color"] {
 
 .obs {
   margin-top: 32px;
+}
+
+.kind-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.kind-picker button {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--sheet);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kind-picker button[aria-pressed="true"] {
+  border-color: var(--pen);
+  box-shadow: inset 0 0 0 1px var(--pen);
+}
+
+.kind-picker span {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.header-row {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.header-row + .button {
+  justify-self: start;
+}
+
+.signal-link {
+  overflow-wrap: anywhere;
 }
 
 .automation-editor .code {
@@ -1477,6 +1523,7 @@ input[type="color"] {
 }
 
 .pair-fields {
+  align-items: start;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;

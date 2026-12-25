@@ -1,7 +1,7 @@
 //! Automations: when the heart rate does something, do something else. [`crate::rules`] decides when,
 //! this does it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -21,13 +21,15 @@ use crate::db::{self, Automation};
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Current, Event};
 use crate::obs::{Obs, Scene};
-use crate::rules::{Action, Method, Moment, Rule, Watcher, validate_actions};
+use crate::rules::{Action, Header, Method, Moment, Order, Rule, Trigger, Watcher, validate_actions};
 use crate::{AppState, now_ms};
 
 const MAX_AUTOMATIONS: i64 = 50;
 const WEB_TIMEOUT: Duration = Duration::from_secs(10);
 /// Runs that may wait while an earlier one is still busy, for example with a slow website.
 const MAX_WAITING: usize = 4;
+/// Trying something out should not take minutes.
+const MAX_WAIT_WHILE_TRYING: u32 = 2000;
 /// Stands in when somebody tries an automation without measuring.
 const SAMPLE: Current = Current { ts: 0, bpm: 128, min: 87, avg: 114, max: 151, hrv: Some(42), battery: Some(80) };
 
@@ -69,7 +71,7 @@ impl Outbox {
 // Doing things
 
 /// Replace placeholders such as `{bpm}`. `encode` makes a value safe for where it goes.
-fn fill_in(text: &str, current: Current, zones: &Zones, encode: impl Fn(&str) -> String) -> String {
+pub fn fill_in(text: &str, current: Current, zones: &Zones, encode: impl Fn(&str) -> String) -> String {
     let zone = zones.zone(current.bpm);
     let percent = (u32::from(current.bpm) * 100 + u32::from(zones.max_hr) / 2) / u32::from(zones.max_hr.max(1));
     let values = [
@@ -80,6 +82,9 @@ fn fill_in(text: &str, current: Current, zones: &Zones, encode: impl Fn(&str) ->
         ("{percent}", percent.to_string()),
         ("{zone}", zone.to_string()),
         ("{zone_name}", zones.name(zone).to_owned()),
+        // Zero when unknown, so that JSON around it stays valid.
+        ("{hrv}", current.hrv.unwrap_or_default().to_string()),
+        ("{battery}", current.battery.unwrap_or_default().to_string()),
     ];
     values.iter().fold(text.to_owned(), |text, (name, value)| text.replace(name, &encode(value)))
 }
@@ -95,18 +100,33 @@ fn json_escaped(value: &str) -> String {
     quoted[1..quoted.len() - 1].to_owned()
 }
 
-async fn open(client: &reqwest::Client, method: Method, url: String, body: String) -> Result<(), String> {
+async fn open(
+    client: &reqwest::Client,
+    method: Method,
+    url: String,
+    headers: Vec<Header>,
+    body: String,
+) -> Result<(), String> {
     let url = reqwest::Url::parse(&url).map_err(|_| "This link is not a valid address.")?;
     let host = url.host_str().unwrap_or_default().to_owned();
-    let request = match method {
+    let mut request = match method {
         Method::Get => client.get(url),
-        Method::Post if body.is_empty() => client.post(url),
-        Method::Post => {
+        Method::Post => client.post(url),
+        Method::Put => client.put(url),
+        Method::Patch => client.patch(url),
+        Method::Delete => client.delete(url),
+    };
+    if method != Method::Get && !body.is_empty() {
+        if !headers.iter().any(|header| header.name.eq_ignore_ascii_case("content-type")) {
             let is_json = serde_json::from_str::<Value>(&body).is_ok_and(|value| value.is_object() || value.is_array());
             let kind = if is_json { "application/json" } else { "text/plain; charset=utf-8" };
-            client.post(url).header("Content-Type", kind).body(body)
+            request = request.header("Content-Type", kind);
         }
-    };
+        request = request.body(body);
+    }
+    for Header { name, value } in headers {
+        request = request.header(name, value);
+    }
     // Links often contain a secret, so errors only ever name the host.
     match request.send().await {
         Ok(response) if response.status().is_success() => Ok(()),
@@ -118,16 +138,66 @@ async fn open(client: &reqwest::Client, method: Method, url: String, body: Strin
 
 async fn perform(state: &AppState, action: &Action, current: Current) -> Result<(), String> {
     let internal = |error: ApiError| error.message;
+    let settings = state.settings();
+    let plain = |text: &str| fill_in(text, current, &settings.zones, str::to_owned);
     match action {
-        Action::Web { method, url, body } => {
-            let settings = state.settings();
+        Action::Web { method, url, headers, body } => {
             let url = fill_in(url, current, &settings.zones, url_encoded);
             let body = if body.trim_start().starts_with(['{', '[']) {
                 fill_in(body, current, &settings.zones, json_escaped)
             } else {
                 fill_in(body, current, &settings.zones, str::to_owned)
             };
-            open(&state.outbox.web, *method, url, body).await
+            let filled = |header: &Header| Header {
+                name: header.name.clone(),
+                value: fill_in(&header.value, current, &settings.zones, str::to_owned),
+            };
+            open(&state.outbox.web, *method, url, headers.iter().map(filled).collect(), body).await
+        }
+        Action::Discord { url, text, name, card } => {
+            let mut message = if *card {
+                let color = settings.zones.color(settings.zones.zone(current.bpm));
+                let color = u32::from_str_radix(color.trim_start_matches('#'), 16).unwrap_or_default();
+                json!({ "embeds": [{ "description": plain(text), "color": color }] })
+            } else {
+                json!({ "content": plain(text) })
+            };
+            if !name.trim().is_empty() {
+                message["username"] = plain(name).into();
+            }
+            open(&state.outbox.web, Method::Post, url.clone(), Vec::new(), message.to_string()).await
+        }
+        Action::Notice { text } => {
+            state.hub.send(Event::Notice(plain(text).into()));
+            Ok(())
+        }
+        Action::Wait { ms } => {
+            tokio::time::sleep(Duration::from_millis((*ms).into())).await;
+            Ok(())
+        }
+        Action::Automation { automation_id, enabled } => {
+            let (id, enabled) = (*automation_id, *enabled);
+            match state.db.call(move |db| db::switch_automation(db, id, enabled)).await.map_err(internal)? {
+                0 => Err("The automation to switch was deleted.".into()),
+                _ => {
+                    state.hub.send(Event::AutomationsEdited);
+                    Ok(())
+                }
+            }
+        }
+        Action::Integration { integration_id, name, text } => {
+            let integration_id = *integration_id;
+            let all = state.db.call(|db| db::integrations(db)).await.map_err(internal)?;
+            match all.iter().find(|one| one.id == integration_id) {
+                None => return Err("The integration was deleted.".into()),
+                Some(one) if !one.enabled => return Err(format!("{} is switched off.", one.name)),
+                Some(one) if !state.links.is_connected(one.id) => {
+                    return Err(format!("{} is not connected.", one.name));
+                }
+                Some(_) => {}
+            }
+            state.hub.send(Event::Sent { integration_id, name: name.as_str().into(), text: plain(text).into() });
+            Ok(())
         }
         Action::Widget { widget_id, event } => {
             let widget_id = *widget_id;
@@ -140,6 +210,12 @@ async fn perform(state: &AppState, action: &Action, current: Current) -> Result<
         }
         Action::ObsScene { scene } => connect_to_obs(state).await?.switch_to(scene).await,
         Action::ObsSource { scene, source, show } => connect_to_obs(state).await?.show(scene, source, *show).await,
+        Action::ObsControl { command } => connect_to_obs(state).await?.control(*command).await,
+        Action::ObsText { source, text } => connect_to_obs(state).await?.set_text(source, &plain(text)).await,
+        Action::ObsFilter { source, filter, enabled } => {
+            connect_to_obs(state).await?.set_filter(source, filter, *enabled).await
+        }
+        Action::ObsMute { source, mute } => connect_to_obs(state).await?.set_mute(source, *mute).await,
     }
 }
 
@@ -168,6 +244,9 @@ struct Run {
 struct Running {
     automation: Automation,
     watcher: Watcher,
+    /// Chance decided against this run, so there is nothing to put back afterwards either.
+    sat_out: bool,
+    turn: usize,
     /// Leads to a task that works through the runs in order, so that the lights never go back to normal
     /// before they turned red. It finishes what is left and ends when this is dropped.
     queue: mpsc::Sender<Run>,
@@ -187,7 +266,7 @@ impl Running {
                 state.hub.send(Event::AutomationsChanged);
             }
         });
-        Self { automation, watcher, queue }
+        Self { automation, watcher, sat_out: false, turn: 0, queue }
     }
 
     fn react(&mut self, state: &AppState, moment: Option<Moment>) {
@@ -198,16 +277,37 @@ impl Running {
 
         let rule = &self.automation.rule;
         let actions = match moment {
-            Moment::Then => rule.then.clone(),
+            Moment::Then => {
+                self.sat_out = random_below(100) >= usize::from(rule.chance);
+                let one = |index: usize| rule.then.get(index).cloned().into_iter().collect();
+                let count = rule.then.len().max(1);
+                match rule.order {
+                    _ if self.sat_out => Vec::new(),
+                    Order::All => rule.then.clone(),
+                    Order::Random => one(random_below(count)),
+                    Order::Turns => {
+                        self.turn += 1;
+                        one((self.turn - 1) % count)
+                    }
+                }
+            }
+            Moment::Afterwards if std::mem::take(&mut self.sat_out) => Vec::new(),
             Moment::Afterwards => rule.afterwards.clone(),
         };
         if actions.is_empty() {
             return;
         }
-        let run = Run { actions, current: self.watcher.latest().unwrap_or(SAMPLE) };
+        // A signal can come before this one has seen a reading of its own.
+        let known = || state.hub.current(self.automation.device_id).map(|(_, current)| current);
+        let run = Run { actions, current: self.watcher.latest().or_else(known).unwrap_or_default() };
         if self.queue.try_send(run).is_err() {
             tracing::warn!("automation {id}: skipped, because earlier runs are still busy");
         }
+    }
+
+    /// The devices that this one follows, whether they measure or not.
+    fn follows_one_of(&self, devices: &HashSet<i64>) -> bool {
+        self.automation.device_id.map_or(!devices.is_empty(), |wanted| devices.contains(&wanted))
     }
 
     /// Switched off, changed or deleted. If something is going on, put things back in order.
@@ -217,8 +317,15 @@ impl Running {
     }
 }
 
+/// Good enough to throw a die.
+fn random_below(limit: usize) -> usize {
+    let mut bytes = [0; 4];
+    getrandom::fill(&mut bytes).map_or(0, |()| u32::from_le_bytes(bytes) as usize % limit)
+}
+
 async fn reload(state: &AppState, running: &mut HashMap<i64, Running>) {
     let Ok(automations) = state.db.call(|db| db::automations(db)).await else { return };
+    let online = state.hub.online();
     let mut old = std::mem::take(running);
     for automation in automations.into_iter().filter(|automation| automation.enabled) {
         let id = automation.id;
@@ -236,7 +343,8 @@ async fn reload(state: &AppState, running: &mut HashMap<i64, Running>) {
                     changed.stop(state);
                 }
                 let already = state.hub.current(automation.device_id);
-                let watcher = Watcher::joining(&automation.rule, now_ms(), already);
+                let connected = automation.device_id.map_or(!online.is_empty(), |wanted| online.contains(&wanted));
+                let watcher = Watcher::joining(&automation.rule, now_ms(), already, connected);
                 state.outbox.update(id, |status| status.active = watcher.is_active());
                 Running::new(state, automation, watcher)
             }
@@ -253,6 +361,7 @@ pub async fn run_automations(state: AppState) {
     let mut events = state.hub.subscribe();
     let mut running = HashMap::new();
     reload(&state, &mut running).await;
+    let mut online = state.hub.online();
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -272,6 +381,32 @@ pub async fn run_automations(state: AppState) {
                     for one in running.values_mut() {
                         if one.automation.device_id.map_or(was_active, |wanted| wanted == device_id) {
                             let moment = one.watcher.idle(&one.automation.rule, now_ms());
+                            one.react(&state, moment);
+                        }
+                    }
+                }
+                Ok(Event::DevicesChanged) => {
+                    let before = std::mem::replace(&mut online, state.hub.online());
+                    for one in running.values_mut() {
+                        let rule = &one.automation.rule;
+                        let moment = match (one.follows_one_of(&before), one.follows_one_of(&online)) {
+                            (false, true) if rule.trigger == Trigger::Connected => one.watcher.happened(rule, now_ms()),
+                            (true, false) if rule.trigger == Trigger::Connected => one.watcher.end(),
+                            (true, false) if rule.trigger == Trigger::Disconnected => {
+                                one.watcher.happened(rule, now_ms())
+                            }
+                            _ => None,
+                        };
+                        one.react(&state, moment);
+                    }
+                }
+                Ok(Event::Signalled { integration_id, name }) => {
+                    for one in running.values_mut() {
+                        let rule = &one.automation.rule;
+                        let is_meant = matches!(&rule.trigger, Trigger::Signal { integration_id: wanted, name: signal }
+                            if *wanted == integration_id && **signal == *name);
+                        if is_meant {
+                            let moment = one.watcher.happened(rule, now_ms());
                             one.react(&state, moment);
                         }
                     }
@@ -400,8 +535,14 @@ pub async fn try_out(
     Json(body): Json<TryRequest>,
 ) -> ApiResult<Json<Vec<Option<String>>>> {
     validate_actions(&body.actions).map_err(ApiError::bad_request)?;
+    let mut actions = body.actions;
+    for action in &mut actions {
+        if let Action::Wait { ms } = action {
+            *ms = (*ms).min(MAX_WAIT_WHILE_TRYING);
+        }
+    }
     let current = state.hub.current(None).map_or(SAMPLE, |(_, current)| current);
-    Ok(Json(perform_all(&state, &body.actions, current).await))
+    Ok(Json(perform_all(&state, &actions, current).await))
 }
 
 pub async fn get_obs(State(state): State<AppState>, _: Session) -> ApiResult<Json<Value>> {

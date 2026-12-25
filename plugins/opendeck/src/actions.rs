@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use hrm_protocol::{Alert, BackgroundKind, Layout, Reading, Zones};
+use hrm_protocol::{Alert, BackgroundKind, Layout, Reading, Zones, is_event_name};
 use openaction::{Action, Instance, InstanceId, OpenActionResult, async_trait, get_instance, open_url};
 use serde_json::json;
 use tokio::sync::watch;
@@ -86,7 +86,13 @@ fn turn(instance: &Instance, steps: i64) {
     }
 }
 
-async fn press(instance: &Instance, own_link: &str, press: Press, press_link: &str) -> OpenActionResult<()> {
+async fn press(
+    instance: &Instance,
+    own_link: &str,
+    press: Press,
+    press_link: &str,
+    signal: &str,
+) -> OpenActionResult<()> {
     let link = effective_link(own_link, &shared_link().borrow());
     let target = match press {
         Press::Nothing => return Ok(()),
@@ -99,6 +105,11 @@ async fn press(instance: &Instance, own_link: &str, press: Press, press_link: &s
         Press::OpenLink => {
             let url = press_link.trim();
             (url.starts_with("https://") || url.starts_with("http://")).then(|| url.to_owned())
+        }
+        Press::Signal => {
+            let name = signal.trim().to_lowercase();
+            let sent = is_event_name(&name) && link.is_some_and(|link| feed::open(&link).signal(name));
+            return if sent { instance.show_ok().await } else { instance.show_alert().await };
         }
     };
     match target {
@@ -357,11 +368,11 @@ impl Action for HeartRate {
     }
 
     async fn key_up(&self, instance: &Instance, settings: &Self::Settings) -> OpenActionResult<()> {
-        press(instance, &settings.link, settings.press, &settings.press_link).await
+        press(instance, &settings.link, settings.press, &settings.press_link, &settings.press_signal).await
     }
 
     async fn dial_up(&self, instance: &Instance, settings: &Self::Settings) -> OpenActionResult<()> {
-        press(instance, &settings.link, settings.press, &settings.press_link).await
+        press(instance, &settings.link, settings.press, &settings.press_link, &settings.press_signal).await
     }
 
     async fn dial_rotate(&self, instance: &Instance, _: &Self::Settings, ticks: i16, _: bool) -> OpenActionResult<()> {
@@ -402,11 +413,11 @@ impl Action for WebWidget {
     }
 
     async fn key_up(&self, instance: &Instance, settings: &Self::Settings) -> OpenActionResult<()> {
-        press(instance, &settings.link, settings.press, &settings.press_link).await
+        press(instance, &settings.link, settings.press, &settings.press_link, &settings.press_signal).await
     }
 
     async fn dial_up(&self, instance: &Instance, settings: &Self::Settings) -> OpenActionResult<()> {
-        press(instance, &settings.link, settings.press, &settings.press_link).await
+        press(instance, &settings.link, settings.press, &settings.press_link, &settings.press_signal).await
     }
 }
 

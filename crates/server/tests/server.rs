@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, Request};
 use futures_util::{SinkExt, StreamExt};
 use hrm_server::automations::run_automations;
 use hrm_server::db::{self, Db};
+use hrm_server::integrations::run_integrations;
 use hrm_server::{AppState, Options, auth, router, run_watch};
 use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::{Value, json};
@@ -69,6 +70,7 @@ impl Server {
         let service = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
         tokio::spawn(run_automations(state.clone()));
+        tokio::spawn(run_integrations(state.clone()));
         tokio::spawn(run_watch(state.clone()));
         Self { address, state, client: Client::new(), cookie: None, _dir: dir }
     }
@@ -183,6 +185,9 @@ async fn private_endpoints_refuse_strangers() {
         (Method::GET, "/api/network"),
         (Method::GET, "/api/automations"),
         (Method::DELETE, "/api/automations/1"),
+        (Method::GET, "/api/integrations"),
+        (Method::DELETE, "/api/integrations/1"),
+        (Method::POST, "/api/integrations/1/rotate"),
         (Method::GET, "/api/obs"),
         (Method::GET, "/api/obs/scenes"),
     ];
@@ -943,4 +948,169 @@ async fn a_server_can_prove_itself_to_its_own_devices() {
     assert_eq!(ask(id, nonce).await["proof"], expected);
     assert_ne!(ask(id + 1, nonce).await["proof"], expected);
     assert!(ask(id, "short").await["proof"].is_null());
+}
+
+// Integrations
+
+impl Server {
+    /// Add an integration and return it with its token.
+    async fn integrate(&self, config: Value) -> Value {
+        let body = json!({ "name": "App", "enabled": true, "device_id": null, "config": config });
+        let response = self.call(Method::POST, "/api/integrations", body).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let id = response.json::<Value>().await.unwrap()["id"].clone();
+        let all = self.get("/api/integrations").await;
+        all.as_array().unwrap().iter().find(|one| one["id"] == id).unwrap().clone()
+    }
+
+    async fn app(&self, integration: &Value) -> Socket {
+        self.connect(&format!("/ws/integration/{}", integration["token"].as_str().unwrap())).await
+    }
+}
+
+fn on_signal(integration: &Value, then: Value) -> Value {
+    let trigger = json!({ "type": "signal", "integration_id": integration["id"], "name": "go" });
+    json!({ "name": "Signal", "enabled": true, "device_id": null, "rule": { "trigger": trigger, "then": then } })
+}
+
+#[tokio::test]
+async fn an_app_follows_the_heart_and_starts_automations() {
+    let server = Server::ready().await;
+    let (site, mut visits) = website().await;
+    let integration = server.integrate(json!({ "kind": "custom", "protocol": "json", "signals": true })).await;
+    let mut app = server.app(&integration).await;
+    let hello = app.next_of("hello").await;
+    assert_eq!((hello["name"].as_str(), hello["version"].as_i64()), (Some("App"), Some(1)));
+    assert_eq!(app.next().await.unwrap()["type"], "idle");
+
+    let (mut watch, ..) = server.pair().await;
+    watch.send(json!({ "type": "hr", "bpm": 120 })).await;
+    let reading = app.next_of("reading").await;
+    assert_eq!((&reading["bpm"], &reading["percent"], &reading["zone"]), (&json!(120), &json!(63), &json!(2)));
+    assert!(reading["zone_color"].as_str().unwrap().starts_with('#'), "{reading}");
+
+    // A signal sets off an automation, which answers the app.
+    let then = json!([
+        { "type": "web", "method": "put", "url": format!("{site}/put"), "body": "{bpm} {hrv}",
+          "headers": [{ "name": "Content-Type", "value": "x/{zone}" }] },
+        { "type": "integration", "integration_id": integration["id"], "name": "done", "text": "at {bpm}" },
+    ]);
+    server.automate(&on_signal(&integration, then)).await;
+    app.send(json!({ "type": "signal", "name": "go" })).await;
+    assert_eq!(app.next_of("event").await, json!({ "type": "event", "name": "done", "text": "at 120" }));
+    assert_eq!(soon(&mut visits).await, "PUT /put x/2 120 0");
+    let link = format!("/hook/{}/go", integration["token"].as_str().unwrap());
+    assert_eq!(server.call(Method::GET, &link, Value::Null).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(app.next_of("event").await["name"], "done");
+    for nonsense in [json!({ "type": "signal", "name": "No spaces" }), json!([1]), json!({ "type": "hr", "bpm": 1 })] {
+        app.send(nonsense).await;
+        assert_eq!(app.next_of("error").await["type"], "error");
+    }
+    assert_eq!(server.get("/api/integrations").await[0]["connected"], 1);
+
+    // A new link locks everybody out who has the old one.
+    let rotate = format!("/api/integrations/{}/rotate", integration["id"]);
+    assert_eq!(server.call(Method::POST, &rotate, Value::Null).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(app.next().await, None);
+    assert_eq!(server.call(Method::GET, &link, Value::Null).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn apps_without_permission_send_no_signals() {
+    let server = Server::ready().await;
+    let integration = server.integrate(json!({ "kind": "custom", "protocol": "json", "signals": false })).await;
+    let mut app = server.app(&integration).await;
+    app.send(json!({ "type": "signal", "name": "go" })).await;
+    assert!(app.next_of("error").await["message"].as_str().unwrap().contains("may not"));
+    let link = format!("/hook/{}/go", integration["token"].as_str().unwrap());
+    assert_eq!(server.call(Method::GET, &link, Value::Null).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn compressed_and_binary_protocols_say_the_same() {
+    let server = Server::ready().await;
+    let (mut watch, ..) = server.pair().await;
+    watch.send(json!({ "type": "hr", "bpm": 88 })).await;
+    let mut stream = flate2::Decompress::new(true);
+    for protocol in ["msgpack", "zlib_stream"] {
+        let integration = server.integrate(json!({ "kind": "custom", "protocol": protocol, "signals": true })).await;
+        let mut app = server.app(&integration).await;
+        let mut kinds = Vec::new();
+        while kinds.len() < 2 {
+            let Message::Binary(bytes) = app.0.next().await.unwrap().unwrap() else { continue };
+            let message: Value = if protocol == "msgpack" {
+                rmp_serde::from_slice(&bytes).unwrap()
+            } else {
+                let mut text = Vec::with_capacity(4000);
+                stream.decompress_vec(&bytes, &mut text, flate2::FlushDecompress::Sync).unwrap();
+                serde_json::from_slice(&text).unwrap()
+            };
+            kinds.push(format!("{} {}", message["type"], message["bpm"]));
+        }
+        assert_eq!(kinds, ["\"hello\" null", "\"reading\" 88"], "{protocol}");
+    }
+}
+
+#[tokio::test]
+async fn a_stream_deck_has_a_link_of_its_own() {
+    let server = Server::ready().await;
+    let mut widget = server.create_widget(json!({ "name": "Stream" })).await;
+    widget["config"]["stale_after_s"] = 77.into();
+    let path = format!("/api/widgets/{}", widget["id"]);
+    assert_eq!(server.call(Method::PUT, &path, widget.clone()).await.status(), StatusCode::NO_CONTENT);
+    let deck = server.integrate(json!({ "kind": "deck", "widget_id": widget["id"] })).await;
+    let mut keys = server.open_widget(&deck).await;
+    assert_eq!(keys.next_of("config").await["widget"]["stale_after_s"], 77);
+
+    let then = json!([{ "type": "integration", "integration_id": deck["id"], "name": "flash" }]);
+    server.automate(&on_signal(&deck, then)).await;
+    keys.send(json!({ "type": "signal", "name": "go" })).await;
+    assert_eq!(keys.next_of("event").await["name"], "flash");
+
+    let path = format!("/api/integrations/{}", deck["id"]);
+    assert_eq!(server.call(Method::DELETE, &path, Value::Null).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(keys.next_of("error").await["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn devices_that_come_and_go_and_messages_on_the_dashboard() {
+    let server = Server::ready().await;
+    let origin = Some(server.url(""));
+    let mut dashboard = server.dashboard(server.cookie.as_deref(), origin).await.unwrap();
+    let say = |text: &str| json!([{ "type": "wait", "ms": 100 }, { "type": "notice", "text": text }]);
+    let rule = json!({ "trigger": { "type": "connected" }, "then": say("hi"), "afterwards": say("bye") });
+    let mut automation = json!({ "name": "Test", "enabled": true, "device_id": null, "rule": rule });
+    server.automate(&automation).await;
+    let (watch, ..) = server.pair().await;
+    assert_eq!(dashboard.next_of("notice").await["text"], "hi");
+    drop(watch);
+    assert_eq!(dashboard.next_of("notice").await["text"], "bye");
+
+    // Chance decides, and one automation switches another.
+    automation["rule"] = json!({ "trigger": { "type": "every", "seconds": 1 }, "then": say("tick") });
+    automation["enabled"] = false.into();
+    let path = server.automate(&automation).await;
+    let id: i64 = path.rsplit('/').next().unwrap().parse().unwrap();
+    let actions = json!([{ "type": "automation", "automation_id": id, "enabled": true }]);
+    let tried = server.call(Method::POST, "/api/automations/try", json!({ "actions": actions })).await;
+    assert_eq!(tried.json::<Value>().await.unwrap(), json!([null]));
+    assert_eq!(server.get("/api/automations").await[1]["enabled"], true);
+}
+
+#[tokio::test]
+async fn bad_integrations_are_refused() {
+    let server = Server::ready().await;
+    let bad = [
+        json!({ "kind": "custom", "protocol": "telepathy", "signals": true }),
+        json!({ "kind": "discord", "application_id": "1", "details": "x", "state": "", "elapsed": true }),
+    ];
+    for config in bad {
+        let body = json!({ "name": "App", "enabled": true, "device_id": null, "config": config });
+        assert!(server.call(Method::POST, "/api/integrations", body).await.status().is_client_error());
+    }
+    let webrtc = server.integrate(json!({ "kind": "custom", "protocol": "webrtc", "signals": true })).await;
+    let link = format!("/rtc/{}", webrtc["token"].as_str().unwrap());
+    let offer = server.client.post(server.url(&link)).body("v=0 nonsense").send().await.unwrap();
+    assert_eq!(offer.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(offer.headers()["access-control-allow-origin"], "*", "a web page has to see the reason");
 }

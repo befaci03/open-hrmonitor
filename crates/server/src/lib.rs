@@ -3,11 +3,14 @@ pub mod assets;
 pub mod auth;
 pub mod automations;
 pub mod db;
+pub mod discord;
 pub mod error;
 pub mod hub;
+pub mod integrations;
 pub mod network;
 pub mod obs;
 pub mod pictures;
+pub mod rtc;
 pub mod rules;
 pub mod ws;
 
@@ -18,7 +21,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::middleware::from_fn_with_state;
+use axum::http::StatusCode;
+use axum::middleware::{from_fn_with_state, map_response};
 use axum::routing::{get, post, put};
 
 use crate::db::{Db, Settings};
@@ -57,6 +61,7 @@ pub struct Shared {
     pub logins: auth::LoginLimiter,
     pub triggers: api::TriggerLimiter,
     pub outbox: automations::Outbox,
+    pub links: integrations::Links,
     /// Printed to the console on first run. Whoever can read it may create the account.
     pub setup_token: Mutex<Option<String>>,
     pub options: Options,
@@ -86,6 +91,7 @@ impl AppState {
             logins: auth::LoginLimiter::default(),
             triggers: api::TriggerLimiter::default(),
             outbox: automations::Outbox::new()?,
+            links: integrations::Links::default(),
             setup_token: Mutex::new((!has_owner).then(auth::random_token)),
             options,
         })))
@@ -135,6 +141,9 @@ pub fn router(state: AppState) -> Router {
         .route("/automations", get(automations::list).post(automations::create))
         .route("/automations/try", post(automations::try_out))
         .route("/automations/{id}", put(automations::update).delete(automations::delete))
+        .route("/integrations", get(integrations::list).post(integrations::create))
+        .route("/integrations/{id}", put(integrations::update).delete(integrations::delete))
+        .route("/integrations/{id}/rotate", post(integrations::rotate))
         .route("/obs", get(automations::get_obs).put(automations::put_obs))
         .route("/obs/scenes", get(automations::obs_scenes))
         .route("/pictures", post(pictures::upload).layer(DefaultBodyLimit::max(pictures::MAX_UPLOAD)))
@@ -151,6 +160,13 @@ pub fn router(state: AppState) -> Router {
         .route("/ws/device", get(ws::device))
         .route("/ws/live", get(ws::live))
         .route("/ws/widget", get(ws::widget))
+        .route("/ws/integration/{token}", get(integrations::websocket))
+        .route(
+            "/rtc/{token}",
+            post(integrations::webrtc)
+                .options(async || StatusCode::NO_CONTENT)
+                .layer(map_response(integrations::allow_any_page)),
+        )
         .route("/w/{token}", get(assets::widget_page))
         .route("/w/{token}/bpm.json", get(api::widget_json))
         .route("/w/{token}/bpm.txt", get(api::widget_text))
@@ -162,7 +178,7 @@ pub fn router(state: AppState) -> Router {
         .route("/favicon.ico", get(assets::favicon))
         .route("/assets/{*path}", get(assets::asset))
         .layer(from_fn_with_state(state.clone(), auth::refuse_plain_internet))
-        .layer(axum::middleware::map_response(assets::security_headers))
+        .layer(map_response(assets::security_headers))
         .with_state(state)
 }
 

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use hrm_protocol::{ErrorCode, Reading, ResolvedWidget, ViewerEvent, ViewerMessage};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -68,7 +68,15 @@ pub struct TimedReading {
 
 pub struct Feed {
     pub state: watch::Receiver<State>,
+    signals: mpsc::Sender<String>,
     task: AbortHandle,
+}
+
+impl Feed {
+    /// Tell the server that a key was pressed. Returns false when there is no connection to do that.
+    pub fn signal(&self, name: String) -> bool {
+        self.state.borrow().status == Status::Online && self.signals.try_send(name).is_ok()
+    }
 }
 
 impl Drop for Feed {
@@ -87,17 +95,18 @@ pub fn open(link: &Link) -> Arc<Feed> {
         return feed;
     }
     let (sender, state) = watch::channel(State::default());
-    let task = tokio::spawn(keep_connected(link.clone(), sender)).abort_handle();
-    let feed = Arc::new(Feed { state, task });
+    let (signals, waiting) = mpsc::channel(4);
+    let task = tokio::spawn(keep_connected(link.clone(), sender, waiting)).abort_handle();
+    let feed = Arc::new(Feed { state, signals, task });
     feeds.insert(link.clone(), Arc::downgrade(&feed));
     feed
 }
 
-async fn keep_connected(link: Link, sender: watch::Sender<State>) {
+async fn keep_connected(link: Link, sender: watch::Sender<State>, mut signals: mpsc::Receiver<String>) {
     let mut pause = Duration::from_secs(1);
     loop {
         let connected = Instant::now();
-        match watch_widget(&link, &sender).await {
+        match watch_widget(&link, &sender, &mut signals).await {
             Ok(()) => {
                 sender.send_modify(|state| {
                     *state = State { status: Status::Refused, ..State::default() };
@@ -119,13 +128,25 @@ async fn keep_connected(link: Link, sender: watch::Sender<State>) {
 async fn watch_widget(
     link: &Link,
     sender: &watch::Sender<State>,
+    signals: &mut mpsc::Receiver<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (mut socket, _) = tokio::time::timeout(Duration::from_secs(10), connect_async(link.websocket())).await??;
     let hello = ViewerMessage::Auth { token: link.token.clone(), inline_pictures: true };
     socket.send(Message::text(serde_json::to_string(&hello)?)).await?;
 
+    let mut last_heard = tokio::time::Instant::now();
     loop {
-        let message = tokio::time::timeout(SILENCE, socket.next()).await?.ok_or("the server hung up")??;
+        let message = tokio::select! {
+            message = tokio::time::timeout_at(last_heard + SILENCE, socket.next()) => {
+                message?.ok_or("the server hung up")??
+            }
+            Some(name) = signals.recv() => {
+                let signal = ViewerMessage::Signal { name };
+                socket.send(Message::text(serde_json::to_string(&signal)?)).await?;
+                continue;
+            }
+        };
+        last_heard = tokio::time::Instant::now();
         let Message::Text(text) = message else { continue };
         // A newer server may send events we have never heard of. Those are not our problem.
         let Ok(event) = serde_json::from_str::<ViewerEvent>(&text) else { continue };

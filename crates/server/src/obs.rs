@@ -12,6 +12,8 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
+use crate::rules::ObsCommand;
+
 pub const DEFAULT_ADDRESS: &str = "localhost:4455";
 const TIMEOUT: Duration = Duration::from_secs(5);
 const WRONG_PASSWORD: u16 = 4009;
@@ -136,6 +138,37 @@ impl Connection {
 
     pub async fn switch_to(&mut self, scene: &str) -> ObsResult<()> {
         self.request("SetCurrentProgramScene", json!({ "sceneName": scene })).await.map(drop)
+    }
+
+    pub async fn control(&mut self, command: ObsCommand) -> ObsResult<()> {
+        let request = match command {
+            ObsCommand::StartRecord => "StartRecord",
+            ObsCommand::StopRecord => "StopRecord",
+            ObsCommand::PauseRecord => "PauseRecord",
+            ObsCommand::ResumeRecord => "ResumeRecord",
+            ObsCommand::StartReplay => "StartReplayBuffer",
+            ObsCommand::StopReplay => "StopReplayBuffer",
+            ObsCommand::SaveReplay => "SaveReplayBuffer",
+            ObsCommand::StartStream => "StartStream",
+            ObsCommand::StopStream => "StopStream",
+            ObsCommand::StartCamera => "StartVirtualCam",
+            ObsCommand::StopCamera => "StopVirtualCam",
+        };
+        self.request(request, json!({})).await.map(drop)
+    }
+
+    pub async fn set_text(&mut self, source: &str, text: &str) -> ObsResult<()> {
+        let change = json!({ "inputName": source, "inputSettings": { "text": text }, "overlay": true });
+        self.request("SetInputSettings", change).await.map(drop)
+    }
+
+    pub async fn set_filter(&mut self, source: &str, filter: &str, enabled: bool) -> ObsResult<()> {
+        let change = json!({ "sourceName": source, "filterName": filter, "filterEnabled": enabled });
+        self.request("SetSourceFilterEnabled", change).await.map(drop)
+    }
+
+    pub async fn set_mute(&mut self, source: &str, mute: bool) -> ObsResult<()> {
+        self.request("SetInputMute", json!({ "inputName": source, "inputMuted": mute })).await.map(drop)
     }
 
     pub async fn show(&mut self, scene: &str, source: &str, show: bool) -> ObsResult<()> {

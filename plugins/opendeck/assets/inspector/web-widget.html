@@ -29,9 +29,12 @@
           <option value="nothing">Nothing</option>
           <option value="open_dashboard">Open the dashboard</option>
           <option value="open_widget">Open the widget</option>
+          <option value="signal">Send a signal to automations</option>
           <option value="open_link">Open a link</option>
         </select>
       </label>
+      <label data-when="press=signal">Signal <input name="press_signal" maxlength="32" pattern="[a-z0-9_\-]+" spellcheck="false"></label>
+      <p class="hint" data-when="press=signal">Starts the automations that wait for this signal. Needs the link of a Stream Deck/OpenDeck integration, which you add on the Automations page.</p>
       <label data-when="press=open_link">Link <input name="press_link" type="url" placeholder="https://" pattern="https?://.+"></label>
     </form>
     <script src="inspector.js"></script>

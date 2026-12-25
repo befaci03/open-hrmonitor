@@ -43,7 +43,7 @@ macro_rules! choices {
 choices!(Face { Heart, Number, Ring, Trace, Bar, Zones });
 choices!(Shown { Bpm, Min, Avg, Max, Percent, Zone });
 choices!(Offline { Dashes, LastReading, Blank, Text });
-choices!(Press { Nothing, NextValue, OpenDashboard, OpenWidget, OpenLink });
+choices!(Press { Nothing, NextValue, OpenDashboard, OpenWidget, OpenLink, Signal });
 choices!(Fit { Contain, Cover });
 
 impl Shown {
@@ -105,6 +105,8 @@ pub struct HeartRateSettings {
     pub press: Press,
     #[serde(deserialize_with = "lenient")]
     pub press_link: String,
+    /// Starts the automations that wait for this signal.
+    pub press_signal: String,
 }
 
 impl Default for HeartRateSettings {
@@ -137,6 +139,7 @@ impl Default for HeartRateSettings {
             stale_after_s: 0,
             press: Press::default(),
             press_link: String::new(),
+            press_signal: String::new(),
         }
     }
 }
@@ -156,6 +159,8 @@ pub struct WebWidgetSettings {
     pub press: Press,
     #[serde(deserialize_with = "lenient")]
     pub press_link: String,
+    /// Starts the automations that wait for this signal.
+    pub press_signal: String,
 }
 
 impl Default for WebWidgetSettings {
@@ -168,6 +173,7 @@ impl Default for WebWidgetSettings {
             animate: true,
             press: Press::default(),
             press_link: String::new(),
+            press_signal: String::new(),
         }
     }
 }

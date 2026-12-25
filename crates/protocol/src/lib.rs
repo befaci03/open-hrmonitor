@@ -137,6 +137,8 @@ pub enum ViewerMessage {
         #[serde(default)]
         inline_pictures: bool,
     },
+    /// Start the automations that wait for this. Only for links that belong to a Stream Deck.
+    Signal { name: String },
 }
 
 /// Sent by the server on `/ws/widget` and `/ws/live`.
@@ -164,6 +166,12 @@ pub enum ViewerEvent {
     DevicesChanged,
     /// The settings changed. Only sent on `/ws/live`.
     SettingsChanged,
+    /// Something an automation wants to be read. Only sent on `/ws/live`.
+    Notice {
+        text: String,
+    },
+    /// Integrations were edited, connected or left. Only sent on `/ws/live`.
+    IntegrationsChanged,
     /// Automations were edited, or one of them did something. Only sent on `/ws/live`.
     AutomationsChanged,
     Error {
