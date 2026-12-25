@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use hrm_protocol::{Alert, BPM_RANGE, DeviceKind, Sample, WidgetConfig, Zones};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
@@ -10,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::ApiResult;
 use crate::hub::Tuning;
 
+/// Goes up with every change to the tables. Older servers refuse newer databases.
+const SCHEMA_VERSION: i64 = 2;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -39,7 +42,9 @@ CREATE TABLE IF NOT EXISTS samples (
     bpm       INTEGER NOT NULL,
     PRIMARY KEY (device_id, ts)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS samples_by_time ON samples (ts);
+-- Holds everything a chart needs, so drawing one never touches the table itself.
+DROP INDEX IF EXISTS samples_by_time;
+CREATE INDEX IF NOT EXISTS samples_by_time_bpm ON samples (ts, bpm);
 CREATE TABLE IF NOT EXISTS widgets (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
@@ -56,12 +61,14 @@ CREATE TABLE IF NOT EXISTS pictures (
     still      BLOB,
     created_at INTEGER NOT NULL
 ) STRICT;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 ";
 
 #[derive(Clone)]
 pub struct Db {
     connection: Arc<Mutex<Connection>>,
+    /// For charts, which may take a moment and must not hold up live readings.
+    reader: Arc<Mutex<Connection>>,
     path: PathBuf,
 }
 
@@ -229,8 +236,15 @@ impl Db {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        anyhow::ensure!(version <= SCHEMA_VERSION, "it was written by a newer version of this program");
         connection.execute_batch(SCHEMA)?;
-        Ok(Self { connection: Arc::new(Mutex::new(connection)), path: path.to_owned() })
+        let reader = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Ok(Self {
+            connection: Arc::new(Mutex::new(connection)),
+            reader: Arc::new(Mutex::new(reader)),
+            path: path.to_owned(),
+        })
     }
 
     /// Run a query off the async runtime.
@@ -239,7 +253,23 @@ impl Db {
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
     {
-        let connection = self.connection.clone();
+        Self::run(self.connection.clone(), query).await
+    }
+
+    /// Like `call`, for slow queries that only read.
+    pub async fn read<T, F>(&self, query: F) -> ApiResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    {
+        Self::run(self.reader.clone(), query).await
+    }
+
+    async fn run<T, F>(connection: Arc<Mutex<Connection>>, query: F) -> ApiResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    {
         let result = tokio::task::spawn_blocking(move || {
             // A poisoned lock only means another query panicked; SQLite rolled it back.
             let mut guard = connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -370,40 +400,81 @@ pub fn history(
     zones: &Zones,
 ) -> rusqlite::Result<History> {
     let bucket_ms = ((to - from) / buckets).max(1000);
-    let points = db
-        .prepare_cached(
-            "SELECT (ts - ?1) / ?3 AS bucket, AVG(bpm), MIN(bpm), MAX(bpm) FROM samples
-             WHERE ts BETWEEN ?1 AND ?2 AND (?4 IS NULL OR device_id = ?4)
-             GROUP BY bucket ORDER BY bucket",
-        )?
-        .query_map(params![from, to, bucket_ms, device_id], |row| {
-            Ok(HistoryPoint {
-                ts: from + row.get::<_, i64>(0)? * bucket_ms + bucket_ms / 2,
-                avg: row.get(1)?,
-                min: row.get(2)?,
-                max: row.get(3)?,
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut points: Vec<HistoryPoint> = Vec::with_capacity(buckets as usize + 1);
+    // Readings per heart rate. All the statistics follow from this.
+    let mut tally = [0u32; 1 + *BPM_RANGE.end() as usize];
+    let (mut bucket, mut sum, mut count) = (-1, 0u64, 0u64);
 
-    let mut history = History { from, to, bucket_ms, points, min: None, avg: None, max: None, zones: [0; 5] };
-    let (mut total, mut count) = (0u64, 0u64);
+    // One pass in order of time, straight from the index. A month has millions of rows.
     let mut statement = db.prepare_cached(
-        "SELECT bpm, COUNT(*) FROM samples
-         WHERE ts BETWEEN ?1 AND ?2 AND (?3 IS NULL OR device_id = ?3)
-         GROUP BY bpm ORDER BY bpm",
+        "SELECT ts, bpm FROM samples WHERE ts BETWEEN ?1 AND ?2 AND (?3 IS NULL OR device_id = ?3) ORDER BY ts",
     )?;
     let mut rows = statement.query(params![from, to, device_id])?;
     while let Some(row) = rows.next()? {
-        let (bpm, readings): (u16, u32) = (row.get(0)?, row.get(1)?);
+        let (ts, bpm): (i64, u16) = (row.get(0)?, row.get(1)?);
+        let Some(seen) = tally.get_mut(usize::from(bpm)) else { continue };
+        *seen += 1;
+        let current = (ts - from) / bucket_ms;
+        if current != bucket {
+            (bucket, sum, count) = (current, 0, 0);
+            points.push(HistoryPoint { ts: from + bucket * bucket_ms + bucket_ms / 2, avg: 0.0, min: bpm, max: bpm });
+        }
+        sum += u64::from(bpm);
+        count += 1;
+        if let Some(point) = points.last_mut() {
+            point.avg = sum as f64 / count as f64;
+            point.min = point.min.min(bpm);
+            point.max = point.max.max(bpm);
+        }
+    }
+
+    let mut history = History { from, to, bucket_ms, points, min: None, avg: None, max: None, zones: [0; 5] };
+    let (mut total, mut readings) = (0u64, 0u64);
+    for (bpm, &seen) in (0u16..).zip(&tally).filter(|(_, seen)| **seen > 0) {
         history.min.get_or_insert(bpm);
         history.max = Some(bpm);
-        history.zones[usize::from(zones.zone(bpm)) - 1] += readings;
-        total += u64::from(bpm) * u64::from(readings);
-        count += u64::from(readings);
+        history.zones[usize::from(zones.zone(bpm)) - 1] += seen;
+        total += u64::from(bpm) * u64::from(seen);
+        readings += u64::from(seen);
     }
-    history.avg = (count > 0).then(|| total as f64 / count as f64);
+    history.avg = (readings > 0).then(|| total as f64 / readings as f64);
     Ok(history)
+}
+
+/// Rows to delete at a time.
+const DELETE_BATCH: i64 = 5_000;
+
+/// Delete readings of one device, or of all of them, up to a point in time.
+pub async fn delete_samples(db: &Db, device_id: Option<i64>, before: i64) -> ApiResult<usize> {
+    let owners = match device_id {
+        Some(id) => vec![id],
+        None => db.call(|db| Ok(devices(db)?.iter().map(|device| device.id).collect())).await?,
+    };
+    let mut total = 0;
+    for owner in owners {
+        loop {
+            let (removed, more) = db.call(move |db| delete_batch(db, owner, before)).await?;
+            total += removed;
+            if !more {
+                break;
+            }
+            // The lock is not fair: without a pause, we would grab it again before anyone waiting does.
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+    }
+    Ok(total)
+}
+
+/// Delete the oldest readings of a device. Returns how many, and whether there are more.
+fn delete_batch(db: &Connection, device_id: i64, before: i64) -> rusqlite::Result<(usize, bool)> {
+    let next: Option<i64> = db
+        .prepare_cached("SELECT ts FROM samples WHERE device_id = ?1 AND ts < ?2 ORDER BY ts LIMIT 1 OFFSET ?3")?
+        .query_row([device_id, before, DELETE_BATCH], |row| row.get(0))
+        .optional()?;
+    let removed = db
+        .prepare_cached("DELETE FROM samples WHERE device_id = ?1 AND ts < ?2")?
+        .execute([device_id, next.unwrap_or(before)])?;
+    Ok((removed, next.is_some()))
 }
 
 /// Which widget a trigger link belongs to.
@@ -437,6 +508,33 @@ mod tests {
         assert_eq!((history.min, history.max), (Some(100), Some(199)));
         assert_eq!(history.avg, Some(149.5));
         assert_eq!(history.zones, [20, 20, 20, 20, 20]);
+    }
+
+    #[tokio::test]
+    async fn old_readings_go_in_batches_and_the_rest_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("test.db")).unwrap();
+        db.call(|db| {
+            let id = insert_device(db, "Watch", DeviceKind::WearOs, "", b"hash", 0)?;
+            let samples: Vec<_> = (0..50_000).map(|ts| Sample { ts, bpm: 80 }).collect();
+            insert_samples(db, id, &samples)
+        })
+        .await
+        .unwrap();
+        assert_eq!(delete_samples(&db, Some(7), i64::MAX).await.unwrap(), 0);
+        assert_eq!(delete_samples(&db, None, 45_000).await.unwrap(), 45_000);
+        let left: i64 = db.read(|db| db.query_row("SELECT COUNT(*) FROM samples", [], |row| row.get(0))).await.unwrap();
+        assert_eq!(left, 5_000);
+    }
+
+    #[test]
+    fn a_database_from_the_future_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        drop(Db::open(&path).unwrap());
+        assert!(Db::open(&path).is_ok(), "opening it again is fine");
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+        assert!(Db::open(&path).is_err());
     }
 
     #[test]

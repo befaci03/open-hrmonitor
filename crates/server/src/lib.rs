@@ -151,18 +151,18 @@ pub async fn run_housekeeping(state: AppState) {
         hourly.tick().await;
         let now = now_ms();
         let retention_days = state.settings().retention_days;
-        let result = state
+        let _ = state
             .db
             .call(move |db| {
                 db.execute("DELETE FROM sessions WHERE expires_at < ?1", [now])?;
-                pictures::drop_unused(db, now)?;
-                if retention_days == 0 {
-                    return Ok(0); // Zero means keep everything.
-                }
-                db.execute("DELETE FROM samples WHERE ts < ?1", [now - i64::from(retention_days) * 86_400_000])
+                pictures::drop_unused(db, now)
             })
             .await;
-        if let Ok(removed @ 1..) = result {
+        if retention_days == 0 {
+            continue; // Zero means keep everything.
+        }
+        let oldest = now - i64::from(retention_days) * 86_400_000;
+        if let Ok(removed @ 1..) = db::delete_samples(&state.db, None, oldest).await {
             tracing::info!("removed {removed} readings older than {retention_days} days");
         }
     }

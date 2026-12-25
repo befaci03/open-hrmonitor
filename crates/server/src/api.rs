@@ -219,6 +219,8 @@ pub async fn rename_device(
 
 /// Remove a device, its token and its readings.
 pub async fn delete_device(State(state): State<AppState>, _: Session, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    // Its readings would go along with it, but all at once, and that can take seconds.
+    db::delete_samples(&state.db, Some(id), i64::MAX).await?;
     if state.db.call(move |db| db.execute("DELETE FROM devices WHERE id = ?1", [id])).await? == 0 {
         return Err(ApiError::not_found("device"));
     }
@@ -442,7 +444,7 @@ pub async fn history(
     let to = now_ms();
     let from = to - query.minutes * 60_000;
     let settings = state.settings();
-    Ok(Json(state.db.call(move |db| db::history(db, query.device_id, from, to, 600, &settings.zones)).await?))
+    Ok(Json(state.db.read(move |db| db::history(db, query.device_id, from, to, 600, &settings.zones)).await?))
 }
 
 pub async fn clear_history(State(state): State<AppState>, _: Session) -> ApiResult<StatusCode> {
