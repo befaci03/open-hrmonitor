@@ -150,6 +150,8 @@ pub fn router(state: AppState) -> Router {
         .route("/sounds", post(pictures::upload_sound).layer(DefaultBodyLimit::max(pictures::MAX_UPLOAD)))
         .route("/pictures/{id}/still", put(pictures::upload_still))
         .route("/history", get(api::history).delete(api::clear_history))
+        .route("/days", get(api::days))
+        .route("/measurements", get(api::measurements).delete(api::delete_measurement))
         .route("/export.csv", get(api::export_csv))
         .fallback(api::unknown_route)
         .layer(DefaultBodyLimit::max(1024 * 1024))

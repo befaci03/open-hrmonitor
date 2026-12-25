@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { chartReader, drawChart, nearest, timeOf, zoneShare } from "./chart.js";
 import { guarded, h, segmented } from "./dom.js";
 import { zoneOf } from "./widget-view.js";
 
@@ -23,6 +24,8 @@ export function livePage(main, context, _, signal) {
   const empty = h("div", { class: "live-empty", hidden: true });
   const stats = h("dl", { class: "stats" });
   const zones = h("div", { class: "zone-share" });
+  // Only for sensors that send single beats.
+  const variability = h("div", { hidden: true, title: "How much the time between two beats varies (RMSSD)" }, h("dt", {}, "Variability"), h("dd"));
 
   let minutes = context.settings.default_range_minutes;
   const ranges = RANGES.some(([value]) => value === minutes)
@@ -31,6 +34,13 @@ export function livePage(main, context, _, signal) {
   let history = null;
   let beatTimer;
   let frame;
+  let shown = [];
+  let scale;
+  const reader = chartReader(canvas, () => scale, (ts, reach) => {
+    const point = nearest(shown, ts, reach);
+    const options = minutes > 1440 ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit", second: "2-digit" };
+    return point && { ...point, text: `${timeOf(point.ts, context.settings, options)}, ${Math.round(point.bpm)} BPM` };
+  });
 
   main.append(
     h("h1", { class: "visually-hidden" }, "Live heart rate"),
@@ -39,6 +49,7 @@ export function livePage(main, context, _, signal) {
       "section",
       { class: "paper" },
       canvas,
+      reader,
       h("div", { class: "live-now" }, h("div", { class: "live-line" }, heart, digits, h("span", { class: "live-unit" }, "BPM")), zone, source),
       empty,
     ),
@@ -78,27 +89,11 @@ export function livePage(main, context, _, signal) {
   function showStats() {
     const round = (value) => (value === null ? "--" : Math.round(value));
     stats.replaceChildren(
-      ...[["Lowest", history.min], ["Average", history.avg], ["Highest", history.max]].flatMap(([name, value]) => [
-        h("div", {}, h("dt", {}, name), h("dd", {}, round(value))),
-      ]),
+      ...[["Lowest", history.min], ["Average", history.avg], ["Highest", history.max]].map(([name, value]) =>
+        h("div", {}, h("dt", {}, name), h("dd", {}, round(value)))),
+      variability,
     );
-    const total = history.zones.reduce((sum, count) => sum + count, 0);
-    zones.replaceChildren();
-    if (!total) return;
-    const { colors, names } = context.settings.zones;
-    const bar = h("div", { class: "zone-bar", role: "img", "aria-label": "Share of readings per effort zone" });
-    const legend = h("ul", { class: "zone-legend" });
-    history.zones.forEach((count, index) => {
-      const share = Math.round((count / total) * 100);
-      const segment = h("span");
-      segment.style.flexGrow = count;
-      segment.style.background = colors[index];
-      if (count) bar.append(segment);
-      const dot = h("span", { class: "dot" });
-      dot.style.background = colors[index];
-      legend.append(h("li", {}, dot, names[index], h("b", {}, `${share} %`)));
-    });
-    zones.append(bar, legend);
+    zones.replaceChildren(...zoneShare(history.zones, context.settings.zones, (_, share) => `${share} %`));
   }
 
   function showNow() {
@@ -112,6 +107,9 @@ export function livePage(main, context, _, signal) {
     if (reading && fresh) source.textContent = context.deviceName(reading.device_id);
     else if (reading) source.textContent = `${context.deviceName(reading.device_id)}, ${ago(reading.age_ms)}`;
     else source.textContent = context.devices.length ? "Waiting for a device to start measuring" : "";
+
+    variability.hidden = !(fresh && reading.hrv);
+    if (!variability.hidden) variability.lastChild.replaceChildren(String(reading.hrv), h("small", {}, " ms"));
 
     alert.hidden = !(fresh && reading.alert);
     if (!alert.hidden) {
@@ -143,7 +141,28 @@ export function livePage(main, context, _, signal) {
 
   function draw() {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => drawChart(canvas, points(), minutes, context.settings.zones));
+    frame = requestAnimationFrame(() => {
+      const { settings } = context;
+      const now = Date.now();
+      const span = minutes * 60_000;
+      const width = canvas.clientWidth;
+      const wide = width > 760;
+      const count = wide ? 5 : 3;
+      const options = minutes > 1440 ? { weekday: "short", hour: "2-digit" } : undefined;
+      const marks = Array.from({ length: count - 1 }, (_, index) => now - (span * (count - 1 - index)) / count);
+      shown = points();
+      const last = shown.at(-1);
+      scale = drawChart(canvas, {
+        series: [{ points: shown }],
+        from: now - span,
+        to: now,
+        // Leave room for the big number, except on narrow screens where it sits above the chart.
+        right: width - (wide ? 330 : 16),
+        top: wide ? 24 : 176,
+        marks: marks.map((ts) => ({ ts, text: timeOf(ts, settings, options) })),
+        dot: last && now - last.ts < STALE_MS && { ...last, color: settings.zones.colors[zoneOf(last.bpm, settings.zones) - 1] },
+      });
+    });
   }
 
   const refresh = () => {
@@ -179,113 +198,4 @@ export function ago(ms) {
   const hours = Math.round(minutes / 60);
   if (hours < 36) return `${hours} hours ago`;
   return `${Math.round(hours / 24)} days ago`;
-}
-
-/** Chart paper: 5 mm squares, the pen on the right, BPM on the lines. */
-function drawChart(canvas, points, minutes, zones) {
-  const ratio = devicePixelRatio || 1;
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  if (!width || !height) return;
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
-  const context = canvas.getContext("2d");
-  context.scale(ratio, ratio);
-  const styles = getComputedStyle(canvas);
-  const color = (name) => styles.getPropertyValue(name).trim();
-
-  const now = Date.now();
-  const span = minutes * 60_000;
-  // Leave room for the big number, except on narrow screens where it sits above the chart.
-  const right = width - (width > 760 ? 330 : 16);
-  const top = width > 760 ? 24 : 176;
-  const bottom = height - 32;
-
-  const values = points.map((point) => point.bpm);
-  let low = Math.floor((Math.min(...values, 200) - 8) / 10) * 10;
-  let high = Math.ceil((Math.max(...values, 0) + 8) / 10) * 10;
-  if (!values.length) [low, high] = [50, 130];
-  while (high - low < 40) {
-    low -= 10;
-    high += 10;
-  }
-  const x = (ts) => right - ((now - ts) / span) * right;
-  const y = (bpm) => bottom - ((bpm - low) / (high - low)) * (bottom - top);
-
-  const step = (bottom - top) / ((high - low) / 10);
-  const fine = step / Math.max(1, Math.round(step / 9));
-  context.lineWidth = 1;
-  grid(fine, color("--grid-fine"));
-  grid(step, color("--grid"));
-
-  function grid(size, stroke) {
-    context.strokeStyle = stroke;
-    context.beginPath();
-    for (let line = bottom % size; line < height; line += size) {
-      context.moveTo(0, Math.round(line) + 0.5);
-      context.lineTo(width, Math.round(line) + 0.5);
-    }
-    // The paper moves with time, as it would under a real pen.
-    const shift = ((now / span) * right) % size;
-    for (let line = right - shift; line > -size; line -= size) vertical(line);
-    for (let line = right - shift + size; line < width; line += size) vertical(line);
-    context.stroke();
-  }
-  function vertical(position) {
-    context.moveTo(Math.round(position) + 0.5, 0);
-    context.lineTo(Math.round(position) + 0.5, height);
-  }
-
-  context.font = "600 13px Archivo, sans-serif";
-  context.fillStyle = color("--ink-soft");
-  context.textBaseline = "middle";
-  const every = step < 26 ? 20 : 10;
-  for (let bpm = Math.ceil(low / every) * every; bpm <= high; bpm += every) {
-    label(String(bpm), 10, y(bpm));
-  }
-  function label(text, left, middle) {
-    context.fillStyle = color("--paper");
-    context.fillRect(left - 3, middle - 9, context.measureText(text).width + 6, 18);
-    context.fillStyle = color("--ink-soft");
-    context.fillText(text, left, middle + 1);
-  }
-  const marks = width > 760 ? 5 : 3;
-  for (let mark = 1; mark < marks; mark++) {
-    const ts = now - (span * (marks - mark)) / marks;
-    const options = minutes > 1440 ? { weekday: "short", hour: "2-digit" } : { hour: "2-digit", minute: "2-digit" };
-    label(new Date(ts).toLocaleTimeString("en-GB", options), x(ts), height - 14);
-  }
-
-  if (!points.length) return;
-  // Longer pauses than this are gaps, not lines. Scales with how coarse the summary is.
-  const gap = Math.max(120_000, (span / 600) * 4);
-
-  // Spread between lowest and highest reading, where the server summarised several of them.
-  context.fillStyle = color("--spread");
-  for (const point of points) {
-    if (point.max - point.min > 1) {
-      const top = y(point.max);
-      context.fillRect(x(point.ts) - 1, top, Math.max(2, right / 600 + 0.5), y(point.min) - top);
-    }
-  }
-
-  context.lineWidth = 2.5;
-  context.lineJoin = "round";
-  context.lineCap = "round";
-  context.strokeStyle = color("--pen");
-  context.beginPath();
-  let previous;
-  for (const point of points) {
-    if (previous && point.ts - previous.ts <= gap) context.lineTo(x(point.ts), y(point.bpm));
-    else context.moveTo(x(point.ts), y(point.bpm));
-    previous = point;
-  }
-  context.stroke();
-
-  if (now - previous.ts < STALE_MS) {
-    context.fillStyle = zones.colors[zoneOf(previous.bpm, zones) - 1];
-    context.beginPath();
-    context.arc(x(previous.ts), y(previous.bpm), 6, 0, Math.PI * 2);
-    context.fill();
-  }
 }

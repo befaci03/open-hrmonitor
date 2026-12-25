@@ -1,5 +1,6 @@
 import { api, whenSignedOut } from "./api.js";
 import { automationsPage } from "./automations.js";
+import { dataPage } from "./data.js";
 import { h, toast } from "./dom.js";
 import { devicesPage } from "./devices.js";
 import { livePage } from "./live.js";
@@ -12,6 +13,7 @@ const app = document.getElementById("app");
 
 const PAGES = {
   live: ["Live", livePage],
+  data: ["Data", dataPage],
   widgets: ["Widgets", widgetsPage],
   automations: ["Automations", automationsPage],
   devices: ["Devices", devicesPage],
@@ -52,9 +54,22 @@ function applyTheme(theme) {
   else document.documentElement.dataset.theme = theme;
 }
 
+/** Buttons, lines and marks in a color of your own, with text on it that can be read. */
+function applyAccent(accent) {
+  const { style } = document.documentElement;
+  const [red, green, blue] = [1, 3, 5].map((start) => (parseInt(accent.slice(start, start + 2), 16) / 255) ** 2.2);
+  const isLight = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.3;
+  const colors = { "--pen": accent, "--pen-ink": isLight ? "#1c1426" : "#ffffff", "--spread": `${accent}33` };
+  for (const [name, value] of Object.entries(colors)) {
+    if (accent) style.setProperty(name, value);
+    else style.removeProperty(name);
+  }
+}
+
 async function loadSettings() {
   context.settings = await api.get("/settings");
   applyTheme(context.settings.theme);
+  applyAccent(context.settings.accent);
   context.emit("settings");
 }
 

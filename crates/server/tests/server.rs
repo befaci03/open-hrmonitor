@@ -1114,3 +1114,51 @@ async fn bad_integrations_are_refused() {
     assert_eq!(offer.status(), StatusCode::BAD_REQUEST);
     assert_eq!(offer.headers()["access-control-allow-origin"], "*", "a web page has to see the reason");
 }
+
+// Data
+
+#[tokio::test]
+async fn sessions_can_be_found_looked_at_and_deleted() {
+    let server = Server::ready().await;
+    let (mut watch, id, _) = server.pair().await;
+    let now = hrm_server::now_ms();
+    let start = now - 3_600_000;
+    let samples = |from: i64, bpm: u16| -> Vec<Value> {
+        (0..60).map(|second| json!({ "ts": from + second * 1000, "bpm": bpm })).collect()
+    };
+    watch.send(json!({ "type": "history", "samples": samples(start, 100) })).await;
+    watch.next_of("ack").await;
+    watch.send(json!({ "type": "history", "samples": samples(start + 600_000, 150) })).await;
+    watch.next_of("ack").await;
+
+    let all = format!("/api/measurements?from={}&to={now}", start - 1);
+    let found = server.get(&all).await;
+    assert_eq!((found[0]["avg"].as_f64(), found[1]["avg"].as_f64()), (Some(100.0), Some(150.0)), "{found}");
+    assert_eq!(found[1]["zones_ms"], json!([0, 0, 59_000, 0, 0]));
+
+    let days = server.get(&format!("/api/days?starts={},{},{now}", start - 1, start + 300_000)).await;
+    assert_eq!((&days[0]["max"], &days[1]["max"]), (&json!(100), &json!(150)));
+    let (from, to) = (&found[0]["from"], &found[0]["to"]);
+    assert_eq!(server.get(&format!("/api/history?from={from}&to={to}")).await["max"], 100);
+    let csv = server.call(Method::GET, &format!("/api/export.csv?from={from}&to={to}"), Value::Null).await;
+    assert_eq!(csv.text().await.unwrap().lines().count(), 61);
+
+    // When longer breaks are fine, both are one session.
+    let mut settings = server.get("/api/settings").await;
+    settings["session_break_minutes"] = 30.into();
+    assert_eq!(server.call(Method::PUT, "/api/settings", settings).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(server.get(&all).await.as_array().unwrap().len(), 1);
+
+    let one = format!("/api/measurements?device_id={id}&from={from}&to={to}");
+    assert_eq!(server.call(Method::DELETE, &one, Value::Null).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(server.get(&all).await[0]["avg"], 150.0);
+
+    for bad in [
+        "/api/days?starts=5,4",
+        "/api/days?starts=x",
+        "/api/measurements?from=9&to=1",
+        "/api/history?from=-9223372036854775808&to=9223372036854775807",
+    ] {
+        assert_eq!(server.call(Method::GET, bad, Value::Null).await.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+}

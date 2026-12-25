@@ -1,5 +1,6 @@
 //! SQLite storage. One writer connection behind a mutex is plenty for a few samples a second.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -180,6 +181,12 @@ pub struct Settings {
     pub theme: Theme,
     /// Time span the dashboard opens with.
     pub default_range_minutes: u32,
+    /// A break this long starts a new session.
+    pub session_break_minutes: u16,
+    /// Color of the dashboard, such as `#cf1f3c`. The usual red when empty.
+    pub accent: String,
+    pub clock_12h: bool,
+    pub week_starts_sunday: bool,
 }
 
 impl Default for Settings {
@@ -195,6 +202,10 @@ impl Default for Settings {
             retention_days: 30,
             theme: Theme::Auto,
             default_range_minutes: 10,
+            session_break_minutes: 5,
+            accent: String::new(),
+            clock_12h: false,
+            week_starts_sunday: false,
         }
     }
 }
@@ -218,6 +229,15 @@ impl Settings {
         if !(1..=527_040).contains(&self.default_range_minutes) {
             return Err("Pick a time span between one minute and one year.");
         }
+        if !(1..=240).contains(&self.session_break_minutes) {
+            return Err("A new session can start after a break of 1 to 240 minutes.");
+        }
+        let is_color = |text: &str| {
+            text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        };
+        if !self.accent.is_empty() && !is_color(&self.accent) {
+            return Err("The accent has to be a color such as #cf1f3c.");
+        }
         Ok(())
     }
 
@@ -232,7 +252,15 @@ impl Settings {
     }
 
     pub fn tuning(&self) -> Tuning {
-        Tuning { smoothing: self.smoothing.into(), preferred_device: self.preferred_device }
+        Tuning {
+            smoothing: self.smoothing.into(),
+            preferred_device: self.preferred_device,
+            session_gap_ms: self.session_gap_ms(),
+        }
+    }
+
+    pub fn session_gap_ms(&self) -> i64 {
+        i64::from(self.session_break_minutes) * 60_000
     }
 }
 
@@ -255,6 +283,44 @@ pub struct History {
     pub max: Option<u16>,
     /// Number of readings per effort zone, easiest first.
     pub zones: [u32; 5],
+}
+
+/// Statistics of a stretch of time.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Summary {
+    pub min: Option<u16>,
+    pub avg: Option<f64>,
+    pub max: Option<u16>,
+    pub readings: u32,
+    /// Milliseconds in each effort zone, easiest first. Together they are the time measured.
+    pub zones_ms: [i64; 5],
+    #[serde(skip)]
+    sum: u64,
+}
+
+impl Summary {
+    fn add(&mut self, bpm: u16) {
+        self.min = Some(self.min.map_or(bpm, |min| min.min(bpm)));
+        self.max = Some(self.max.map_or(bpm, |max| max.max(bpm)));
+        self.readings += 1;
+        self.sum += u64::from(bpm);
+        self.avg = Some(self.sum as f64 / f64::from(self.readings));
+    }
+
+    /// The heart stayed at about this rate until the next reading came.
+    fn lasted(&mut self, bpm: u16, ms: i64, zones: &Zones) {
+        self.zones_ms[usize::from(zones.zone(bpm)) - 1] += ms;
+    }
+}
+
+/// One stretch of measuring without a long break.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Measurement {
+    pub device_id: i64,
+    pub from: i64,
+    pub to: i64,
+    #[serde(flatten)]
+    pub summary: Summary,
 }
 
 impl Db {
@@ -641,6 +707,75 @@ pub fn history(
     Ok(history)
 }
 
+/// Summarise the days that begin at `starts`. The last one is where the last day ends.
+pub fn days(db: &Connection, starts: &[i64], gap_ms: i64, zones: &Zones) -> rusqlite::Result<Vec<Summary>> {
+    let mut days = vec![Summary::default(); starts.len().saturating_sub(1)];
+    let (Some(first), Some(end)) = (starts.first(), starts.last()) else { return Ok(days) };
+    let mut statement = db.prepare_cached("SELECT ts, bpm FROM samples WHERE ts >= ?1 AND ts < ?2 ORDER BY ts")?;
+    let mut rows = statement.query([first, end])?;
+    let mut day = 0;
+    let mut last: Option<(i64, u16)> = None;
+    while let Some(row) = rows.next()? {
+        let (ts, bpm): (i64, u16) = (row.get(0)?, row.get(1)?);
+        // What lies between two readings counts for the day of the first one.
+        if let Some((before, bpm)) = last.filter(|(before, _)| ts - before <= gap_ms) {
+            days[day].lasted(bpm, ts - before, zones);
+        }
+        while ts >= starts[day + 1] {
+            day += 1;
+        }
+        days[day].add(bpm);
+        last = Some((ts, bpm));
+    }
+    Ok(days)
+}
+
+/// Longest session that is found from its start to its end.
+const LONGEST_SESSION_MS: i64 = 24 * 3_600_000;
+
+/// The sessions that began in a time range, also when they went on after it.
+pub fn measurements(
+    db: &Connection,
+    from: i64,
+    to: i64,
+    gap_ms: i64,
+    zones: &Zones,
+) -> rusqlite::Result<Vec<Measurement>> {
+    // Start early enough to know whether the first readings belong to something that was already going on.
+    let mut statement = db.prepare_cached(
+        "SELECT ts, bpm, device_id FROM samples INDEXED BY samples_by_time_bpm WHERE ts >= ?1 AND ts < ?2 ORDER BY ts",
+    )?;
+    let mut rows = statement.query([from - gap_ms - 1, to + LONGEST_SESSION_MS])?;
+    let mut open: HashMap<i64, (Measurement, u16)> = HashMap::new();
+    let mut done = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (ts, bpm, device_id): (i64, u16, i64) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        if let Some((current, last)) = open.get_mut(&device_id) {
+            if ts - current.to <= gap_ms {
+                current.summary.lasted(*last, ts - current.to, zones);
+                current.summary.add(bpm);
+                (current.to, *last) = (ts, bpm);
+                continue;
+            }
+            done.extend(open.remove(&device_id).map(|(finished, _)| finished));
+        }
+        // Nothing that begins from here on is of interest, and once all others ended, we are done.
+        if ts >= to {
+            if open.is_empty() {
+                break;
+            }
+            continue;
+        }
+        let mut summary = Summary::default();
+        summary.add(bpm);
+        open.insert(device_id, (Measurement { device_id, from: ts, to: ts, summary }, bpm));
+    }
+    done.extend(open.into_values().map(|(unfinished, _)| unfinished));
+    done.retain(|one| one.from >= from);
+    done.sort_by_key(|one| one.from);
+    Ok(done)
+}
+
 /// Rows to delete at a time.
 const DELETE_BATCH: i64 = 5_000;
 
@@ -708,6 +843,36 @@ mod tests {
         assert_eq!((history.min, history.max), (Some(100), Some(199)));
         assert_eq!(history.avg, Some(149.5));
         assert_eq!(history.zones, [20, 20, 20, 20, 20]);
+    }
+
+    #[test]
+    fn days_and_sessions_are_told_apart() {
+        const MINUTE: i64 = 60_000;
+        let (_dir, mut db) = test_db();
+        let zones = Zones { max_hr: 200, ..Default::default() };
+        let watch = insert_device(&db, "Watch", DeviceKind::WearOs, "", b"a", 0).unwrap();
+        let strap = insert_device(&db, "Strap", DeviceKind::WearOs, "", b"b", 0).unwrap();
+        let every_minute = |from: i64, to: i64, bpm: u16| -> Vec<Sample> {
+            (from..=to).map(|minute| Sample { ts: minute * MINUTE, bpm }).collect()
+        };
+        // One before the range, one across midnight at minute 100, and one with another device meanwhile.
+        for (device, samples) in
+            [(watch, every_minute(0, 20, 60)), (watch, every_minute(90, 110, 190)), (strap, every_minute(95, 97, 100))]
+        {
+            insert_samples(&mut db, device, &samples).unwrap();
+        }
+        let found = measurements(&db, 10 * MINUTE, 100 * MINUTE, 5 * MINUTE, &zones).unwrap();
+        let spans: Vec<_> = found.iter().map(|one| (one.device_id, one.from / MINUTE, one.to / MINUTE)).collect();
+        assert_eq!(spans, [(watch, 90, 110), (strap, 95, 97)], "the first one began before the range");
+        assert_eq!(found[0].summary.zones_ms, [0, 0, 0, 0, 20 * MINUTE]);
+        assert_eq!(found[1].summary.avg, Some(100.0));
+        assert!(measurements(&db, 100 * MINUTE, 200 * MINUTE, 5 * MINUTE, &zones).unwrap().is_empty());
+
+        let days = days(&db, &[0, 50 * MINUTE, 100 * MINUTE, 150 * MINUTE], 5 * MINUTE, &zones).unwrap();
+        assert_eq!((days[0].min, days[0].max, days[0].readings), (Some(60), Some(60), 21));
+        assert_eq!(days[0].zones_ms.iter().sum::<i64>(), 20 * MINUTE, "breaks do not count");
+        assert_eq!((days[1].min, days[1].max), (Some(100), Some(190)));
+        assert_eq!(days[2].readings, 11);
     }
 
     #[tokio::test]

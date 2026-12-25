@@ -31,8 +31,6 @@ Not promises, just what could come next. Pick one, or open an issue with your ow
 
 ## For the dashboard
 
-- **Calendar** with the lowest, average and highest value of each day.
-- **Compare two sessions** in one chart.
 - **More languages**.
 - **Calories**, clearly marked as a rough guess.
 

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::auth::{self, Caller, Session};
-use crate::db::{self, Device, History, Settings, Widget};
+use crate::db::{self, Device, History, Measurement, Settings, Summary, Widget};
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Current, Event};
 use crate::integrations::signal;
@@ -519,7 +519,28 @@ pub struct HistoryQuery {
     #[serde(default = "HistoryQuery::default_minutes")]
     minutes: i64,
     device_id: Option<i64>,
+    /// Instead of the last minutes.
+    from: Option<i64>,
+    to: Option<i64>,
 }
+
+/// A stretch of time, in milliseconds since 1970.
+#[derive(Clone, Copy, Deserialize)]
+pub struct Span {
+    from: i64,
+    to: i64,
+}
+
+impl Span {
+    fn check(self) -> ApiResult<Self> {
+        match self.to.checked_sub(self.from) {
+            Some(1..=MAX_SPAN_MS) if self.from >= 0 => Ok(self),
+            _ => Err(ApiError::bad_request("Ask for a time span of up to one year.")),
+        }
+    }
+}
+
+const MAX_SPAN_MS: i64 = 527_040 * 60_000;
 
 impl HistoryQuery {
     fn default_minutes() -> i64 {
@@ -535,10 +556,68 @@ pub async fn history(
     if !(1..=527_040).contains(&query.minutes) {
         return Err(ApiError::bad_request("Ask for between one minute and one year of history."));
     }
-    let to = now_ms();
-    let from = to - query.minutes * 60_000;
+    let now = now_ms();
+    let Span { from, to } = match (query.from, query.to) {
+        (Some(from), Some(to)) => Span { from, to }.check()?,
+        _ => Span { from: now - query.minutes * 60_000, to: now },
+    };
     let settings = state.settings();
     Ok(Json(state.db.read(move |db| db::history(db, query.device_id, from, to, 600, &settings.zones)).await?))
+}
+
+#[derive(Deserialize)]
+pub struct DaysQuery {
+    /// When each day begins, separated by commas, and where the last one ends. Only the browser knows the
+    /// time zone and when the clocks change.
+    starts: String,
+}
+
+pub async fn days(
+    State(state): State<AppState>,
+    _: Session,
+    Query(query): Query<DaysQuery>,
+) -> ApiResult<Json<Vec<Summary>>> {
+    let bad = || ApiError::bad_request("Ask for up to 62 days in order.");
+    let starts: Vec<i64> = query.starts.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| bad())?;
+    if !(2..=63).contains(&starts.len()) || !starts.is_sorted_by(|a, b| a < b) {
+        return Err(bad());
+    }
+    Span { from: starts[0], to: starts[starts.len() - 1] }.check()?;
+    let settings = state.settings();
+    Ok(Json(state.db.read(move |db| db::days(db, &starts, settings.session_gap_ms(), &settings.zones)).await?))
+}
+
+pub async fn measurements(
+    State(state): State<AppState>,
+    _: Session,
+    Query(span): Query<Span>,
+) -> ApiResult<Json<Vec<Measurement>>> {
+    let Span { from, to } = span.check()?;
+    let settings = state.settings();
+    let find =
+        move |db: &mut rusqlite::Connection| db::measurements(db, from, to, settings.session_gap_ms(), &settings.zones);
+    Ok(Json(state.db.read(find).await?))
+}
+
+#[derive(Deserialize)]
+pub struct MeasurementQuery {
+    device_id: i64,
+    from: i64,
+    to: i64,
+}
+
+/// Delete one session, for example because the sensor was all over the place.
+pub async fn delete_measurement(
+    State(state): State<AppState>,
+    _: Session,
+    Query(query): Query<MeasurementQuery>,
+) -> ApiResult<StatusCode> {
+    let Span { from, to } = Span { from: query.from, to: query.to }.check()?;
+    let remove = "DELETE FROM samples WHERE device_id = ?1 AND ts BETWEEN ?2 AND ?3";
+    match state.db.call(move |db| db.execute(remove, [query.device_id, from, to])).await? {
+        0 => Err(ApiError::not_found("session")),
+        _ => Ok(StatusCode::NO_CONTENT),
+    }
 }
 
 pub async fn clear_history(State(state): State<AppState>, _: Session) -> ApiResult<StatusCode> {
@@ -546,7 +625,20 @@ pub async fn clear_history(State(state): State<AppState>, _: Session) -> ApiResu
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn export_csv(State(state): State<AppState>, _: Session) -> ApiResult<Response> {
+/// Everything, or only a part of it.
+#[derive(Deserialize)]
+pub struct ExportQuery {
+    #[serde(default)]
+    from: i64,
+    to: Option<i64>,
+    device_id: Option<i64>,
+}
+
+pub async fn export_csv(
+    State(state): State<AppState>,
+    _: Session,
+    Query(query): Query<ExportQuery>,
+) -> ApiResult<Response> {
     let reader = state.db.open_reader()?;
     let (sender, receiver) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(8);
 
@@ -554,9 +646,11 @@ pub async fn export_csv(State(state): State<AppState>, _: Session) -> ApiResult<
         let export = || -> rusqlite::Result<()> {
             let mut statement = reader.prepare(
                 "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ts / 1000.0, 'unixepoch'), device_id, kind, bpm
-                 FROM samples JOIN devices ON devices.id = device_id ORDER BY ts",
+                 FROM samples JOIN devices ON devices.id = device_id
+                 WHERE ts BETWEEN ?1 AND ?2 AND (?3 IS NULL OR device_id = ?3) ORDER BY ts",
             )?;
-            let mut rows = statement.query([])?;
+            let mut rows =
+                statement.query(rusqlite::params![query.from, query.to.unwrap_or(i64::MAX), query.device_id])?;
             let mut chunk = String::from("time,device_id,device_kind,bpm\n");
             while let Some(row) = rows.next()? {
                 let (time, device, kind, bpm): (String, i64, String, u16) = row.try_into()?;

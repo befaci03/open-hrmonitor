@@ -19,6 +19,12 @@ export function settingsPage(main, context) {
     [[5, "5 minutes"], [10, "10 minutes"], [60, "1 hour"], [360, "6 hours"], [1440, "24 hours"], [10080, "7 days"]],
     settings.default_range_minutes,
   );
+  const accent = h("input", { type: "color", value: settings.accent || "#cf1f3c" });
+  const ownAccent = checkbox(settings.accent !== "");
+  accent.addEventListener("input", () => { ownAccent.checked = true; });
+  const clock = select([["false", "24 hours"], ["true", "12 hours"]], String(settings.clock_12h));
+  const week = select([["false", "Monday"], ["true", "Sunday"]], String(settings.week_starts_sunday));
+  const sessionBreak = number(settings.session_break_minutes, 1, 240, { required: true });
   const smoothing = number(settings.smoothing, 1, 30, { required: true });
   const preferred = select(
     [["", "Whichever is measuring"], ...context.devices.map((device) => [device.id, device.name])],
@@ -56,6 +62,10 @@ export function settingsPage(main, context) {
       },
       theme: theme.value,
       default_range_minutes: Number(range.value),
+      accent: ownAccent.checked ? accent.value : "",
+      clock_12h: clock.value === "true",
+      week_starts_sunday: week.value === "true",
+      session_break_minutes: Number(sessionBreak.value),
       smoothing: Number(smoothing.value),
       preferred_device: preferred.value ? Number(preferred.value) : null,
       alert_low: Number(alertLow.value),
@@ -108,6 +118,10 @@ export function settingsPage(main, context) {
         "Display",
         null,
         field("Theme", theme),
+        field("Use a color of my own", ownAccent),
+        field("Color of the dashboard", accent),
+        field("Clock", clock),
+        field("Weeks start on", week),
         field("Chart opens with", range),
         field("Preferred device", preferred, "Wins when several devices measure at the same time."),
         field("Smoothing", smoothing, "Shows the average of this many readings. 1 shows each reading as it is."),
@@ -124,6 +138,7 @@ export function settingsPage(main, context) {
         null,
         field("Record readings", record, "When off, readings are shown live and then forgotten."),
         field("Keep readings for (days)", retention, "0 keeps them forever."),
+        field("New session after a break of (minutes)", sessionBreak, "Lowest, average and highest start over with each session."),
         h(
           "div",
           { class: "row" },

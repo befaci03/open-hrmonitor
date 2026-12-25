@@ -11,7 +11,7 @@ use crate::auth::TokenHash;
 /// How long the active source keeps its spot after going quiet. Without this, wearing a watch
 /// and a band at once would make widgets flicker between the two.
 const ACTIVE_GRACE_MS: i64 = 10_000;
-/// A pause this long starts a new session, with fresh minimum, average and maximum.
+/// Unless the settings say otherwise.
 const SESSION_GAP_MS: i64 = 5 * 60_000;
 const RECENT_MS: i64 = 5 * 60_000;
 /// Readings are never from the future, unless the clock moved.
@@ -100,11 +100,13 @@ pub struct Tuning {
     pub smoothing: usize,
     /// This device wins whenever it has something recent to say.
     pub preferred_device: Option<i64>,
+    /// A pause this long starts a new session, with fresh minimum, average and maximum.
+    pub session_gap_ms: i64,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Self { smoothing: 1, preferred_device: None }
+        Self { smoothing: 1, preferred_device: None, session_gap_ms: SESSION_GAP_MS }
     }
 }
 
@@ -165,10 +167,10 @@ impl Source {
     }
 
     /// Returns false for readings that are not newer than what we already have.
-    fn push(&mut self, sample: Sample) -> bool {
+    fn push(&mut self, sample: Sample, session_gap_ms: i64) -> bool {
         match self.latest_ts() {
             Some(latest) if sample.ts <= latest => return false,
-            Some(latest) if sample.ts - latest > SESSION_GAP_MS => *self = Self::new(),
+            Some(latest) if sample.ts - latest > session_gap_ms => *self = Self::new(),
             _ => {}
         }
         self.min = self.min.min(sample.bpm);
@@ -268,13 +270,14 @@ impl Hub {
     pub fn publish_with_beats(&self, device_id: i64, samples: &[Sample], beats: &[u16]) {
         let now = crate::now_ms();
         let mut inner = self.lock();
+        let session_gap_ms = inner.tuning.session_gap_ms;
         let source = inner.sources.entry(device_id).or_insert_with(Source::new);
         // The clock was set back, for example by a time server. Without a fresh start, everything
         // would look late until the clock has caught up.
         if source.latest_ts().is_some_and(|latest| latest > now + CLOCK_SLACK_MS) {
             *source = Source::new();
         }
-        let news = samples.iter().filter(|sample| source.push(**sample)).count();
+        let news = samples.iter().filter(|sample| source.push(**sample, session_gap_ms)).count();
         source.push_beats(now, beats);
         let Some(current) = inner.current_of(device_id).filter(|_| news > 0) else { return };
         if now - current.ts < LIVE_MS {

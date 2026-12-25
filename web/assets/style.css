@@ -778,6 +778,223 @@ input[type="color"] {
   white-space: nowrap;
 }
 
+/* Reading a value off a chart */
+
+.reader-line {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.reader-tip {
+  position: absolute;
+  max-width: calc(100% - 12px);
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 7px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Data */
+
+.data-month,
+.data-day,
+.data-compare {
+  display: grid;
+  gap: 18px;
+}
+
+.data-day,
+.data-compare:not(:empty) {
+  margin-top: 40px;
+  padding-top: 28px;
+  border-top: 1px solid var(--rule);
+}
+
+.month-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 32px;
+}
+
+.month-head h2 {
+  margin: 0;
+}
+
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.calendar-name {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.day {
+  position: relative;
+  height: 104px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--sheet);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.day.is-empty {
+  background: none;
+  color: var(--ink-soft);
+}
+
+.day:disabled {
+  height: 32px;
+  border-color: transparent;
+  opacity: 0.45;
+  cursor: default;
+}
+
+.day[aria-pressed="true"] {
+  border-color: var(--pen);
+  box-shadow: inset 0 0 0 1px var(--pen);
+}
+
+.day-number {
+  position: absolute;
+  top: 6px;
+  left: 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.is-today .day-number {
+  color: var(--pen);
+  font-weight: 800;
+}
+
+/* A strip of chart paper. All days share one scale, so the bars can be compared. */
+.day-scale {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 34%;
+  border-left: 1px solid var(--grid);
+  background:
+    linear-gradient(var(--grid-fine) 1px, transparent 1px) 0 0 / 100% 8px,
+    linear-gradient(90deg, var(--grid-fine) 1px, transparent 1px) 0 0 / 8px 100%,
+    var(--paper);
+}
+
+.day-range {
+  position: absolute;
+  left: 50%;
+  width: 8px;
+  min-height: 8px;
+  margin-left: -4px;
+  border-radius: 4px;
+  background: var(--pen);
+}
+
+.day-average {
+  position: absolute;
+  left: -5px;
+  width: 18px;
+  height: 3px;
+  margin-bottom: -1px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.day-text {
+  position: absolute;
+  bottom: 6px;
+  left: 10px;
+  display: grid;
+  line-height: 1.15;
+}
+
+.day-text b {
+  font-size: 26px;
+  font-weight: 750;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-text small {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.data-chart {
+  position: relative;
+  height: 300px;
+  overflow: hidden;
+  border: 1px solid var(--grid);
+  border-radius: 10px;
+}
+
+.sessions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sessions li {
+  display: grid;
+  grid-template-columns: 150px 90px minmax(200px, 1fr) minmax(90px, 160px) auto;
+  align-items: center;
+  gap: 6px 18px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+
+.sessions [aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.session-device {
+  color: var(--ink-soft);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.data-compare table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-compare :is(th, td) {
+  padding: 8px 28px 8px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-compare tbody th {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.stats dd small {
+  font-size: 16px;
+}
+
 /* Automations */
 
 .automations {
@@ -1837,6 +2054,55 @@ summary {
 }
 
 @media (max-width: 760px) {
+  .calendar {
+    gap: 3px;
+  }
+
+  .day {
+    height: 76px;
+  }
+
+  .day-number {
+    top: 4px;
+    left: 5px;
+    font-size: 13px;
+  }
+
+  .day-text {
+    left: 5px;
+    bottom: 3px;
+  }
+
+  .day-text b {
+    font-size: 17px;
+  }
+
+  .day-scale {
+    width: 11px;
+  }
+
+  .day-range {
+    width: 5px;
+    margin-left: -2px;
+  }
+
+  .day-average {
+    left: -3px;
+    width: 11px;
+  }
+
+  .day-text small {
+    display: none;
+  }
+
+  .sessions li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .sessions li > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+
   .top,
   .page,
   .live-foot {
@@ -1847,7 +2113,7 @@ summary {
     padding-inline: 0;
   }
 
-  /* Five pages do not fit next to each other on every phone. */
+  /* Six pages do not fit next to each other on every phone. */
   .nav {
     max-width: 100%;
     margin-inline: -10px;

@@ -7,7 +7,27 @@ minutes to 7 days below it. On longer ones, the light band spans the lowest and 
 each point. Below are the lowest, average and highest value of the span, and the share of readings in
 each effort zone.
 
-The number turns pale when the last reading is older than 15 seconds.
+Point at the chart to read a value. The number turns pale when the last reading is older than 15 seconds.
+
+**Variability** shows up for sensors that send single heartbeats, such as most chest straps. It is the RMSSD:
+how much the time between two beats differs from one beat to the next, in milliseconds.
+
+## Data
+
+![A month in the calendar](images/data.png)
+
+Each day shows the average, with the lowest and highest heart rate below. The bar on the right goes from lowest
+to highest, with a mark at the average, and all days of a month use the same scale.
+
+Click a day for its chart, the time in each effort zone and its sessions. A session belongs to the day it began,
+also when it went on after midnight. Those shorter than a minute are left out. Each one can be downloaded as CSV
+or deleted.
+
+**Compare** puts up to four sessions on one chart, all starting at zero, with a table of the differences below.
+They can be from different days.
+
+Days older than **Keep readings for** in the settings are gone. The default is 30 days, so raise it if you want to
+look back further.
 
 ## Devices
 
@@ -56,6 +76,8 @@ The common estimate for the maximum is 220 minus your age. If you know better, e
 
 ### Display
 
+**Use a color of my own** changes buttons, lines and marks on the dashboard. Widgets have their own colors.
+
 **Smoothing** shows the average of the last few readings, which calms down a jumpy sensor. The history
 and the lowest, average and highest value are not smoothed.
 
@@ -68,6 +90,8 @@ blink, and Stream Deck keys flash. Widgets with code get a class to react to ins
 
 - **Record readings** off: they are shown live and then forgotten.
 - **Keep readings for (days)**: older ones are deleted within the hour. 0 keeps them forever.
+- **New session after a break of (minutes)**: how long you can take the watch off until the lowest, average and
+  highest value start over.
 - **Download as CSV** has one line per reading: time in UTC, number and kind of the device, and BPM.
 
 At one reading per second, a full day takes about 86,000 rows. That is fine: charts stay quick even over
@@ -81,4 +105,4 @@ a new password. You stay signed in for 30 days.
 ## What a session is
 
 `min`, `avg` and `max` in widgets belong to the current session. A new one starts when nothing was
-measured for five minutes, or when the server restarts.
+measured for five minutes, or when the server restarts. The settings can change these five minutes.
