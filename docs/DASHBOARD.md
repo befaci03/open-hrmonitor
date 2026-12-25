@@ -99,6 +99,21 @@ blink, and Stream Deck keys flash. Widgets with code get a class to react to ins
 At one reading per second, a full day takes about 86,000 rows. That is fine: charts stay quick even over
 30 days.
 
+### Online
+
+Where the [widget gallery](WIDGETS.md#copy-move-and-share) gets its widgets. The server does not load anything
+from the internet for it until you add a gallery, press **Sync now** or choose how often to **Sync automatically**.
+Your heart rate is never part of that.
+
+Each entry shows whether it is up to date. **Known galleries** is [our list](../service/README.md) of good and bad
+ones. It decides what happens when you add a gallery:
+
+| | |
+| --- | --- |
+| Trustworthy, probably trustworthy | It is added |
+| Nobody has checked it, or not trustworthy | You are warned first |
+| Blocked | It cannot be added, and if you had it before, its widgets are gone from the gallery |
+
 ### Account
 
 Changing your password signs out all other browsers. **Sign out other browsers** does the same without

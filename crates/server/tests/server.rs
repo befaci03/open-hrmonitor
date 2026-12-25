@@ -63,8 +63,12 @@ impl Socket {
 impl Server {
     /// A fresh server without an account.
     async fn blank() -> Self {
+        Self::blank_with(Options::default()).await
+    }
+
+    async fn blank_with(options: Options) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(Db::open(&dir.path().join("test.db")).unwrap(), Options::default()).await.unwrap();
+        let state = AppState::new(Db::open(&dir.path().join("test.db")).unwrap(), options).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let service = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
@@ -77,7 +81,11 @@ impl Server {
 
     /// A server with an account, signed in.
     async fn ready() -> Self {
-        let mut server = Self::blank().await;
+        Self::ready_with(Options::default()).await
+    }
+
+    async fn ready_with(options: Options) -> Self {
+        let mut server = Self::blank_with(options).await;
         let token = server.state.setup_token().unwrap();
         let body = json!({ "token": token, "username": "yuki", "password": PASSWORD });
         let response = server.call(Method::POST, "/api/setup", body).await;
@@ -1160,5 +1168,116 @@ async fn sessions_can_be_found_looked_at_and_deleted() {
         "/api/history?from=-9223372036854775808&to=9223372036854775807",
     ] {
         assert_eq!(server.call(Method::GET, bad, Value::Null).await.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
+// Galleries
+
+fn catalog(name: &str, widgets: &Value) -> Value {
+    json!({ "format": "open-hrmonitor-gallery", "name": name, "submissions": true, "widgets": widgets })
+}
+
+/// A website with galleries at `/good`, `/bad` and `/evil`, and the list that says so.
+async fn galleries() -> (String, mpsc::UnboundedReceiver<Value>) {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let base = address.clone();
+    let app = axum::Router::new().fallback(async move |request: Request<Body>| {
+        let (parts, body) = request.into_parts();
+        let widget = json!({ "format": "open-hrmonitor-widget", "version": 1, "name": "Glow", "config": {} });
+        let entry = |id: &str| json!({ "id": id, "name": "Glow", "author": "yuki", "tags": ["calm"] });
+        let answer = match parts.uri.path() {
+            "/sources.jsonl" => {
+                let known = |path: &str, level: &str| json!([{ "url": format!("{base}/{path}"), "trust_level": level, "confidence": 90 }]);
+                format!("{} // TRUSTWORTHY\n{} // UNTRUSTWORTHY\n", known("good", "high"), known("evil", "none"))
+            }
+            "/good/gallery.json" | "/evil/gallery.json" => {
+                catalog("Good ones", &json!([entry("glow"), entry("broken"), entry("../../api")])).to_string()
+            }
+            "/good/widgets/glow.json" => widget.to_string(),
+            "/good/widgets/broken.json" => "<html>".into(),
+            "/good/widgets" => {
+                let body = axum::body::to_bytes(body, 10_000).await.unwrap();
+                sender.send(serde_json::from_slice(&body).unwrap()).unwrap();
+                return (StatusCode::CREATED, "{}".to_string());
+            }
+            "/moved/gallery.json" => json!({ "name": "no gallery" }).to_string(),
+            _ => return (StatusCode::NOT_FOUND, String::new()),
+        };
+        (StatusCode::OK, answer)
+    });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (address, receiver)
+}
+
+#[tokio::test]
+async fn widgets_come_from_galleries_that_the_owner_added() {
+    let (web, mut submitted) = galleries().await;
+    let server =
+        Server::ready_with(Options { sources_url: format!("{web}/sources.jsonl"), ..Options::default() }).await;
+    let mut dashboard = server.dashboard(server.cookie.as_deref(), Some(server.url(""))).await.unwrap();
+    let source = |path: &str| json!({ "url": format!("{web}/{path}") });
+
+    // Nothing is loaded before someone asks.
+    let before = server.get("/api/online").await;
+    assert!(before["known_synced_at"].is_null() && before["sources"] == json!([]));
+    let synced: Value = server.call(Method::POST, "/api/online/sync", Value::Null).await.json().await.unwrap();
+    assert!(synced["known_synced_at"].is_i64() && synced["known_error"].is_null(), "{synced}");
+    assert_eq!(synced["suggestions"][0]["url"], format!("{web}/good"), "only the good one is suggested");
+    assert_eq!(synced["suggestions"].as_array().unwrap().len(), 1);
+    dashboard.next_of("online_changed").await;
+
+    let check: Value = server.call(Method::POST, "/api/online/check", source("evil")).await.json().await.unwrap();
+    assert_eq!(check["trust"]["trust_level"], "none");
+    for bad in ["evil", "moved", "nowhere"] {
+        let response = server.call(Method::POST, "/api/online/sources", source(bad)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let added = server.call(Method::POST, "/api/online/sources", source("good/gallery.json")).await;
+    assert_eq!(added.status(), StatusCode::CREATED);
+    let added: Value = added.json().await.unwrap();
+    assert_eq!(added["sources"][0]["name"], "Good ones");
+    assert_eq!(added["sources"][0]["trust"]["trust_level"], "high");
+    assert_eq!(added["suggestions"], json!([]));
+    let id = added["sources"][0]["id"].as_i64().unwrap();
+
+    let offers = server.get("/api/gallery").await;
+    let ids: Vec<_> = offers.as_array().unwrap().iter().map(|offer| offer["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["glow", "broken"], "an ID that is a path is dropped");
+    assert_eq!(server.get(&format!("/api/gallery/{id}/glow")).await["name"], "Glow");
+    for (path, status) in [
+        ("broken", StatusCode::BAD_GATEWAY),
+        ("missing", StatusCode::BAD_GATEWAY),
+        ("..%2Fgallery", StatusCode::NOT_FOUND),
+    ] {
+        let response = server.call(Method::GET, &format!("/api/gallery/{id}/{path}"), Value::Null).await;
+        assert_eq!(response.status(), status, "{path}");
+    }
+
+    let sent = server.call(Method::POST, &format!("/api/gallery/{id}"), json!({ "name": "Mine" })).await;
+    assert_eq!(sent.status(), StatusCode::NO_CONTENT);
+    assert_eq!(soon(&mut submitted).await["name"], "Mine");
+
+    let removed = server.call(Method::DELETE, &format!("/api/online/sources/{id}"), Value::Null).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(server.get("/api/gallery").await, json!([]));
+}
+
+#[tokio::test]
+async fn galleries_belong_to_the_owner() {
+    let server = Server::ready().await;
+    for (method, path) in [
+        (Method::GET, "/api/online"),
+        (Method::POST, "/api/online/sync"),
+        (Method::POST, "/api/online/check"),
+        (Method::POST, "/api/online/sources"),
+        (Method::DELETE, "/api/online/sources/1"),
+        (Method::GET, "/api/gallery"),
+        (Method::GET, "/api/gallery/1/glow"),
+        (Method::POST, "/api/gallery/1"),
+    ] {
+        let request = server.client.request(method, server.url(path)).json(&json!({ "url": "https://a.example" }));
+        assert_eq!(request.send().await.unwrap().status(), StatusCode::UNAUTHORIZED, "{path}");
     }
 }

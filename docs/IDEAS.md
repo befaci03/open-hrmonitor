@@ -17,7 +17,6 @@ Not promises, just what could come next. Pick one, or open an issue with your ow
 - **Duel**: two people in one widget, with a bar that leans towards the calmer one. Elements would need a
   device of their own, since a widget follows one today.
 - **Guess the peak**: viewers bet in chat, the closest one wins.
-- **A gallery** of widgets to import, starting with the [recipes](WIDGETS.md#recipes).
 
 ## For games and other apps
 

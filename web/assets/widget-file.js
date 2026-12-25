@@ -31,23 +31,36 @@ function fromDataUrl(url) {
   return new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))]);
 }
 
-/** Download a widget. Its links stay out of the file, since they are secrets. */
-export async function exportWidget(name, config) {
+/** Everything it takes to rebuild a widget. Its links stay out of it, since they are secrets. */
+export async function packWidget(name, config, onlyUsed = false) {
+  if (onlyUsed) {
+    // Other modes may hold things that the owner has long forgotten about.
+    const { layout, code, ...rest } = config;
+    config = { ...rest, ...{ preset: {}, custom: { layout }, code: { code } }[config.mode] };
+    if (config.mode === "custom") delete config.preset;
+  }
   const pictures = {};
   for (const path of picturesOf(config)) {
     const response = await fetch(path);
     if (response.ok) pictures[path] = await toDataUrl(await response.blob());
   }
-  const blob = new Blob([JSON.stringify({ format: FORMAT, version: 1, name, config, pictures })], { type: "application/json" });
+  return { format: FORMAT, version: 1, name, config, pictures };
+}
+
+export async function exportWidget(name, config) {
+  const blob = new Blob([JSON.stringify(await packWidget(name, config))], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   h("a", { href: url, download: `${name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "widget"}.hrwidget.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Create a widget from a file. Returns nothing when the owner changes their mind. */
 export async function importWidget(file) {
   if (file.size > MAX_FILE) throw new Error(t("That file is too large to be a widget."));
-  const content = await file.text().then(JSON.parse).catch(() => null);
+  return addWidget(await file.text().then(JSON.parse).catch(() => null));
+}
+
+/** Create a widget from the content of a file. Returns nothing when the owner changes their mind. */
+export async function addWidget(content) {
   if (content?.format !== FORMAT || typeof content.config !== "object" || !content.config) {
     throw new Error(t("That is not a widget file. Use one made with “Save to a file”."));
   }

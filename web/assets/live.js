@@ -193,6 +193,7 @@ export function livePage(main, context, _, signal) {
 
 export function ago(ms) {
   const seconds = Math.round(ms / 1000);
+  if (seconds < 3) return t("just now");
   if (seconds < 90) return plural(seconds, "{0} second ago", "{0} seconds ago");
   const minutes = Math.round(seconds / 60);
   if (minutes < 90) return plural(minutes, "{0} minute ago", "{0} minutes ago");

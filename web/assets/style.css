@@ -620,6 +620,10 @@ input[type="color"] {
   color: var(--warn);
 }
 
+.status-bad {
+  color: var(--pen);
+}
+
 .device-state {
   display: flex;
   flex-wrap: wrap;
@@ -656,6 +660,7 @@ input[type="color"] {
   color: var(--pen);
 }
 
+.status-bad::before,
 .status-on::before,
 .status-quiet::before {
   content: "";
@@ -742,6 +747,39 @@ input[type="color"] {
 
 .settings select {
   max-width: 320px;
+}
+
+.legend-aside {
+  font-size: calc(1em - 2px);
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.sources {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sources li {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.sources h3 {
+  margin: 0;
+}
+
+.sources li > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .save-bar {
@@ -1209,6 +1247,14 @@ input[type="color"] {
   padding: 20px;
   border-radius: 8px;
   overflow: hidden;
+}
+
+.thumb-note {
+  display: grid;
+  height: 100%;
+  place-content: center;
+  color: #e8ecf2;
+  text-align: center;
 }
 
 /* Hand-written widgets do not scale by themselves; show more of them at half size. */

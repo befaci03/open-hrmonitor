@@ -1,0 +1,20 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "Night shift",
+  "author": "befaci03",
+  "description": "A green hospital monitor.",
+  "tags": [
+    "horror",
+    "retro"
+  ],
+  "config": {
+    "mode": "preset",
+    "preset": {
+      "style": "monitor",
+      "accent_color": "#39e27d",
+      "text_color": "#c9ffe0"
+    }
+  },
+  "pictures": {}
+}

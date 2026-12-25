@@ -74,7 +74,7 @@ export function devicesPage(main, context, _, signal) {
       });
       if (!sure) return;
       await api.delete(`/devices/${device.id}`);
-      toast("Device removed.");
+      toast(t("Device removed."));
     });
     const [state, text] = device.measuring && device.online
       ? ["status-on", t("Measuring")]

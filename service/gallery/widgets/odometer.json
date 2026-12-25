@@ -1,0 +1,17 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "Odometer",
+  "author": "befaci03",
+  "description": "Large digits that roll like in an old car.",
+  "tags": [
+    "minimal"
+  ],
+  "config": {
+    "mode": "preset",
+    "preset": {
+      "style": "counter"
+    }
+  },
+  "pictures": {}
+}

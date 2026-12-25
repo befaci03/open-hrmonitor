@@ -1,0 +1,22 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "Mood",
+  "author": "befaci03",
+  "description": "A face that gets more worried with every zone.",
+  "tags": [
+    "funny",
+    "emoji"
+  ],
+  "config": {
+    "mode": "code",
+    "code": {
+      "width": 160,
+      "height": 160,
+      "html": "<div id=\"mood\">😴</div>\n",
+      "css": "#mood { font-size: 120px; line-height: 160px; text-align: center; }\n",
+      "js": "const moods = [\"😌\", \"🙂\", \"😅\", \"🥵\", \"💀\"];\nconst mood = document.getElementById(\"mood\");\nhrm.onReading((reading) => { mood.textContent = moods[reading.zone - 1]; });\nhrm.onOffline(() => { mood.textContent = \"😴\"; });\n"
+    }
+  },
+  "pictures": {}
+}

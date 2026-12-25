@@ -8,6 +8,7 @@ use hrm_protocol::MDNS_SERVICE;
 use hrm_server::automations::run_automations;
 use hrm_server::db::{self, Db};
 use hrm_server::integrations::run_integrations;
+use hrm_server::online::{self, run_online};
 use hrm_server::{AppState, Options, network, router, run_housekeeping, run_watch};
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use tokio::net::TcpListener;
@@ -34,6 +35,10 @@ struct Cli {
     /// rate, so better use a VPN or a reverse proxy.
     #[arg(long, env = "HRM_ALLOW_PUBLIC_HTTP", value_parser = switch())]
     allow_public_http: bool,
+
+    /// Where to get the list of widget galleries that are known to be good or bad.
+    #[arg(long, env = "HRM_SOURCES_URL", default_value = online::KNOWN_SOURCES_URL)]
+    sources_url: String,
 
     /// Do not announce the server on the local network.
     #[arg(long, env = "HRM_NO_MDNS", value_parser = switch())]
@@ -112,9 +117,16 @@ async fn main() -> anyhow::Result<()> {
     })?;
     let listen = listener.local_addr()?;
     let port = listen.port();
-    let state =
-        AppState::new(db, Options { listen, behind_proxy: cli.behind_proxy, allow_public_http: cli.allow_public_http })
-            .await?;
+    let state = AppState::new(
+        db,
+        Options {
+            listen,
+            behind_proxy: cli.behind_proxy,
+            allow_public_http: cli.allow_public_http,
+            sources_url: cli.sources_url,
+        },
+    )
+    .await?;
     tracing::info!("listening on {listen}");
 
     match state.setup_token() {
@@ -139,6 +151,7 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(run_watch(state.clone()));
     tokio::spawn(run_automations(state.clone()));
     tokio::spawn(run_integrations(state.clone()));
+    tokio::spawn(run_online(state.clone()));
     // Readings are tiny. Do not let the network stack wait for more to fill a packet.
     let listener = listener.tap_io(|stream| {
         let _ = stream.set_nodelay(true);

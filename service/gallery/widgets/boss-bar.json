@@ -1,0 +1,72 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "Boss bar",
+  "author": "befaci03",
+  "description": "Your heart rate as the health bar of a final boss.",
+  "tags": [
+    "game",
+    "bar"
+  ],
+  "config": {
+    "mode": "custom",
+    "layout": {
+      "width": 640,
+      "height": 110,
+      "elements": [
+        {
+          "kind": "text",
+          "text": "Your heart",
+          "x": 20,
+          "y": 8,
+          "w": 400,
+          "h": 40,
+          "size": 28,
+          "color": "#ffffff",
+          "weight": 800,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "kind": "text",
+          "text": "{bpm}",
+          "x": 440,
+          "y": 2,
+          "w": 180,
+          "h": 48,
+          "size": 40,
+          "color": "#ffffff",
+          "weight": 900,
+          "align": "right",
+          "shadow": true,
+          "rolling": true
+        },
+        {
+          "kind": "box",
+          "x": 14,
+          "y": 54,
+          "w": 612,
+          "h": 42,
+          "color": "#14101c",
+          "opacity": 85,
+          "radius": 6
+        },
+        {
+          "kind": "bar",
+          "x": 20,
+          "y": 60,
+          "w": 600,
+          "h": 30,
+          "color": "#e0243f",
+          "zone_color": true,
+          "segments": 20,
+          "radius": 3,
+          "min": 50,
+          "max": 0,
+          "track": 12
+        }
+      ]
+    }
+  },
+  "pictures": {}
+}

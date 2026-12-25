@@ -1,0 +1,19 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "Deep water",
+  "author": "befaci03",
+  "description": "Calm blue rings that spread with every beat.",
+  "tags": [
+    "calm"
+  ],
+  "config": {
+    "mode": "preset",
+    "preset": {
+      "style": "ripple",
+      "accent_color": "#4cc3ff",
+      "text_color": "#e6f6ff"
+    }
+  },
+  "pictures": {}
+}

@@ -1,0 +1,59 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "Only when it gets hard",
+  "author": "befaci03",
+  "description": "Stays invisible until zone 4, then shows up with a beating heart.",
+  "tags": [
+    "minimal",
+    "horror"
+  ],
+  "config": {
+    "mode": "custom",
+    "layout": {
+      "width": 300,
+      "height": 120,
+      "elements": [
+        {
+          "kind": "heart",
+          "x": 16,
+          "y": 22,
+          "w": 80,
+          "h": 76,
+          "color": "#ff3b53",
+          "animations": [
+            {
+              "effect": "beat",
+              "timing": "heart"
+            }
+          ],
+          "shadow": true,
+          "condition": {
+            "kind": "zone",
+            "from": 4,
+            "to": 5
+          }
+        },
+        {
+          "kind": "text",
+          "text": "{bpm}",
+          "x": 108,
+          "y": 16,
+          "w": 180,
+          "h": 88,
+          "size": 76,
+          "color": "#ffffff",
+          "weight": 900,
+          "align": "left",
+          "shadow": true,
+          "condition": {
+            "kind": "zone",
+            "from": 4,
+            "to": 5
+          }
+        }
+      ]
+    }
+  },
+  "pictures": {}
+}

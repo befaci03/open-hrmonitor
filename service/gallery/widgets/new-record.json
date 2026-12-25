@@ -1,0 +1,21 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "New record",
+  "author": "befaci03",
+  "description": "A banner for five seconds whenever you beat the highest heart rate of the session.",
+  "tags": [
+    "banner"
+  ],
+  "config": {
+    "mode": "code",
+    "code": {
+      "width": 520,
+      "height": 90,
+      "html": "<div id=\"record\">New record: <b data-hrm=\"max\"></b> BPM</div>\n",
+      "css": "#record {\n  padding: 20px;\n  border-radius: 16px;\n  color: white;\n  background: #d01f3c;\n  font: 700 36px Archivo, sans-serif;\n  text-align: center;\n  opacity: 0;\n  transition: opacity 0.4s;\n}\n#record.show { opacity: 1; }\n",
+      "js": "const banner = document.getElementById(\"record\");\nconst quietUntil = Date.now() + 60_000;\nlet best = 0;\nlet timer;\nhrm.onReading(({ max }) => {\n  if (max > best && Date.now() > quietUntil) {\n    banner.classList.add(\"show\");\n    clearTimeout(timer);\n    timer = setTimeout(() => banner.classList.remove(\"show\"), 5000);\n  }\n  best = max;\n});\n"
+    }
+  },
+  "pictures": {}
+}

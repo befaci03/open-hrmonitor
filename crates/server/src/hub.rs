@@ -71,6 +71,8 @@ pub enum Event {
     IntegrationsEdited,
     /// An app connected to an integration or left it, or something went wrong there.
     IntegrationsChanged,
+    /// Galleries were added, removed or synced.
+    OnlineChanged,
     /// An app has something to say through its integration.
     Signalled {
         integration_id: i64,

@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "open-hrmonitor-gallery",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "GALLERY_NAME": "My widget gallery",
+    "GALLERY_DESCRIPTION": "",
+    // "on" lets everyone send in widgets. They show up after you approved them on /admin.
+    "SUBMISSIONS": "off"
+  },
+  // Cloudflare fills in the ID when you run "bunx wrangler d1 create gallery --binding DB --update-config".
+  "d1_databases": [
+    { "binding": "DB", "database_name": "gallery", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "ratelimits": [
+    { "name": "SUBMIT_LIMIT", "namespace_id": "7373", "simple": { "limit": 3, "period": 60 } },
+    { "name": "ADMIN_LIMIT", "namespace_id": "7374", "simple": { "limit": 30, "period": 60 } }
+  ]
+}

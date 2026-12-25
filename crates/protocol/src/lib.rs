@@ -172,6 +172,7 @@ pub enum ViewerEvent {
     },
     /// Integrations were edited, connected or left. Only sent on `/ws/live`.
     IntegrationsChanged,
+    OnlineChanged,
     /// Automations were edited, or one of them did something. Only sent on `/ws/live`.
     AutomationsChanged,
     Error {

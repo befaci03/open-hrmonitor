@@ -10,6 +10,7 @@ import { soundFields } from "./sound-fields.js";
 import { SoundBoard } from "./sounds.js";
 import { WidgetView, zoneOf } from "./widget-view.js";
 import { exportWidget, importWidget } from "./widget-file.js";
+import { galleryPage, shareWidget } from "./gallery.js";
 
 const MODES = [
   ["preset", t("Default")],
@@ -40,6 +41,7 @@ const hookOf = (widget) => `${location.origin}/hook/${widget.hook_token}/`;
 const linkOf = (widget) => `${location.origin}/w/${widget.token}`;
 
 export function widgetsPage(main, context, [id], signal) {
+  if (id === "gallery") return galleryPage(main, context, signal);
   const cleanups = [];
   const show = guarded(async () => {
     const widgets = await api.get("/widgets");
@@ -55,7 +57,7 @@ export function widgetsPage(main, context, [id], signal) {
 function overview(main, context, widgets) {
   const views = [];
   const create = guarded(async () => {
-    const widget = await api.post("/widgets", { name: `Widget ${widgets.length + 1}`, device_id: null });
+    const widget = await api.post("/widgets", { name: t`Widget ${widgets.length + 1}`, device_id: null });
     location.hash = `#/widgets/${widget.id}`;
   });
 
@@ -73,6 +75,7 @@ function overview(main, context, widgets) {
       { class: "page-head" },
       h("h1", {}, t("Widgets")),
       file,
+      h("a", { class: "button", href: "#/widgets/gallery" }, t("Gallery")),
       h("button", { class: "button", onclick: () => file.click() }, t("Import")),
       h("button", { class: "button button-primary", onclick: create }, t("New widget")),
     ),
@@ -128,7 +131,7 @@ function sampleReading(bpm, zones) {
   return { bpm, percent: Math.round((bpm / zones.max_hr) * 100), zone: zoneOf(bpm, zones), alert: null, age_ms: 0, hrv: 42, battery: 80, min: Math.max(25, bpm - 41), avg: Math.max(25, bpm - 14), max: bpm + 23 };
 }
 
-function feedSample(view, bpm, zones) {
+export function feedSample(view, bpm, zones) {
   view.setRecent(Array.from({ length: 120 }, (_, index) => {
     const age = 119 - index;
     const wobble = Math.sin(age / 6) * 9 + Math.sin(age / 2.3) * 3;
@@ -584,6 +587,7 @@ function editor(main, context, widget, signal) {
           { class: "row" },
           h("button", { type: "button", class: "button button-quiet", onclick: duplicate }, t("Duplicate")),
           h("button", { type: "button", class: "button button-quiet", onclick: guarded(() => exportWidget(name.value, config)) }, t("Save to a file")),
+          h("button", { type: "button", class: "button button-quiet", onclick: guarded(() => shareWidget(name.value, config)) }, t("Share in a gallery")),
           h("button", { type: "button", class: "button button-quiet", onclick: rotate }, t("Create new links")),
           h("button", { type: "button", class: "button button-quiet", onclick: remove }, t("Delete widget")),
         ),

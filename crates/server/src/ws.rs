@@ -391,6 +391,9 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
                 {
                     outbox.push(ViewerEvent::IntegrationsChanged);
                 }
+                Ok(Event::OnlineChanged) if matches!(viewer, Viewer::Dashboard(_)) => {
+                    outbox.push(ViewerEvent::OnlineChanged);
+                }
                 Ok(Event::IntegrationsEdited) => needs_refresh = deck.is_some(),
                 Ok(Event::Sent { integration_id, name, .. }) if deck == Some(integration_id) => {
                     outbox.push(ViewerEvent::Event { name: name.to_string() });

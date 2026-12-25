@@ -171,6 +171,6 @@ function conditionFields(editor) {
   return [
     structural.choice(t("Show it"), "kind", CONDITIONS, { also: (picked) => (RANGES[picked] ? { from: RANGES[picked][0], to: RANGES[picked][1] } : {}) }),
     RANGES[kind] && h("div", { class: "pair-fields" }, make.whole(t("From"), "from", { min, max }), make.whole(t("To"), "to", { min, max })),
-    kind !== "always" && make.toggle("The other way around", "invert", "Shows it whenever this is not the case."),
+    kind !== "always" && make.toggle(t("The other way around"), "invert", t("Shows it whenever this is not the case.")),
   ];
 }

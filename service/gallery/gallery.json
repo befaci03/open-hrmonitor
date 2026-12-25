@@ -1,0 +1,93 @@
+{
+  "format": "open-hrmonitor-gallery",
+  "name": "Open HR Monitor",
+  "description": "Widgets that come with the project.",
+  "submissions": false,
+  "widgets": [
+    {
+      "id": "boss-bar",
+      "name": "Boss bar",
+      "author": "befaci03",
+      "description": "Your heart rate as the health bar of a final boss.",
+      "tags": [
+        "game",
+        "bar"
+      ],
+      "code": false
+    },
+    {
+      "id": "deep-water",
+      "name": "Deep water",
+      "author": "befaci03",
+      "description": "Calm blue rings that spread with every beat.",
+      "tags": [
+        "calm"
+      ],
+      "code": false
+    },
+    {
+      "id": "glowing-edges",
+      "name": "Glowing edges",
+      "author": "befaci03",
+      "description": "The edges of the screen glow in zone 3 and pulse with your heart above that. Make it as large as your scene.",
+      "tags": [
+        "horror",
+        "fullscreen"
+      ],
+      "code": true
+    },
+    {
+      "id": "mood",
+      "name": "Mood",
+      "author": "befaci03",
+      "description": "A face that gets more worried with every zone.",
+      "tags": [
+        "funny",
+        "emoji"
+      ],
+      "code": true
+    },
+    {
+      "id": "new-record",
+      "name": "New record",
+      "author": "befaci03",
+      "description": "A banner for five seconds whenever you beat the highest heart rate of the session.",
+      "tags": [
+        "banner"
+      ],
+      "code": true
+    },
+    {
+      "id": "night-shift",
+      "name": "Night shift",
+      "author": "befaci03",
+      "description": "A green hospital monitor.",
+      "tags": [
+        "horror",
+        "retro"
+      ],
+      "code": false
+    },
+    {
+      "id": "odometer",
+      "name": "Odometer",
+      "author": "befaci03",
+      "description": "Large digits that roll like in an old car.",
+      "tags": [
+        "minimal"
+      ],
+      "code": false
+    },
+    {
+      "id": "only-when-it-gets-hard",
+      "name": "Only when it gets hard",
+      "author": "befaci03",
+      "description": "Stays invisible until zone 4, then shows up with a beating heart.",
+      "tags": [
+        "minimal",
+        "horror"
+      ],
+      "code": false
+    }
+  ]
+}

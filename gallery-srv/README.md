@@ -1,0 +1,76 @@
+# Gallery server
+
+Your own gallery of widgets for [Open HR Monitor](../README.md), on
+[Cloudflare Workers](https://workers.cloudflare.com). People add its address in the dashboard under
+**Settings, Online**. If you allow it, they can send in widgets, which show up once you approved them.
+
+You do not need this for a gallery that only you fill. Any place that hosts files will do, see
+[Without a server](#without-a-server).
+
+## Put it online
+
+You need [Bun](https://bun.sh), Node.js 22 or newer for Cloudflare's tool, and a Cloudflare account. The free
+plan is enough.
+
+```sh
+cd gallery-srv
+bun install
+bunx wrangler login
+bunx wrangler d1 create gallery      # prints an ID: put it into wrangler.jsonc as "database_id"
+bun run deploy                       # prints the address of your gallery
+```
+
+Then set these in `wrangler.jsonc` and deploy again:
+
+| | |
+| --- | --- |
+| `GALLERY_NAME`, `GALLERY_DESCRIPTION` | What people see |
+| `SUBMISSIONS` | `on` lets everyone send in widgets |
+
+## Look at what people send in
+
+Think of a long random token, such as the output of `openssl rand -hex 32`, and store it as a secret:
+
+```sh
+bunx wrangler secret put ADMIN_TOKEN
+```
+
+Open `/admin` on your gallery and enter it. **Look inside** shows what a widget contains, as text.
+
+> [!WARNING]
+> Widgets with code see the heart rate of everyone who adds them and can send it elsewhere. Read all of it
+> before you approve one, and do not approve what you do not understand.
+
+At most 100 widgets wait for you at a time, each up to 1.5 MB, and a visitor can send in three per minute.
+
+## Try it on your computer
+
+```sh
+bun run dev                          # http://localhost:8787, which the dashboard accepts without HTTPS
+bun test
+bun run check
+```
+
+For the admin page and submissions, create a file `.dev.vars` with `ADMIN_TOKEN=test` and `SUBMISSIONS=on`.
+
+## Without a server
+
+A gallery is just files at an address:
+
+- `gallery.json`, the list
+- `widgets/{id}.json` for each widget, made with **Save to a file**
+
+```json
+{
+  "format": "open-hrmonitor-gallery",
+  "name": "My widgets",
+  "description": "",
+  "submissions": false,
+  "widgets": [
+    { "id": "boss-bar", "name": "Boss bar", "author": "", "description": "", "tags": ["game"], "code": false }
+  ]
+}
+```
+
+IDs hold letters, digits, dashes and underscores. `code` says whether a widget runs code of its own.
+[service/gallery](../service/gallery) is one of these.

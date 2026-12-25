@@ -183,7 +183,7 @@ export function motionFields({ animations, begin = () => {}, onChange, onTry }) 
       timing === "event" && make.text(t("Event name"), "event", { maxLength: 32, pattern: "[a-z0-9_\\-]+", required: true, spellcheck: false, hint: t("Lowercase letters, digits and dashes. Put it at the end of the trigger link further down this page.") }),
       (timing === "fixed" || once) && make.number(t("One cycle takes (seconds)"), "duration_ms", seconds),
       once && make.whole(t("Repeat"), "repeat", { min: 1, max: 100 }),
-      timing === "event" && make.toggle("Hide the element until then", "only_during_event"),
+      timing === "event" && make.toggle(t("Hide the element until then"), "only_during_event"),
       timing === "event" && h("button", { type: "button", class: "button button-small", onclick: () => onTry(list[index].event) }, t("Try it")),
       make.slider(t("Strength"), "strength", { min: 10, max: 300, step: 5 }),
       make.toggle(t("Stronger at a higher heart rate"), "intensify"),

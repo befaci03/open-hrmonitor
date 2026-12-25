@@ -17,6 +17,8 @@ device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, wid
 - **A widget is a layout**: a canvas with elements. Default styles are turned into one on the server
   (`Preset::layout`), so the two renderers only ever draw layouts: `widget-view.js`, `drawers.js`,
   `paint.js` and `motion.js` in browsers, and `render.rs`, `paint.rs` and `motion.rs` on keys.
+- **The gallery** is `online.rs` with `online.js` and `gallery.js`. [service](../service/README.md) has the official
+  gallery and the list of known ones, [gallery-srv](../gallery-srv/README.md) is a server for more of them.
 - **The visual editor** is `canvas-editor.js`. `elements.js` lists what can be added and
   `element-panel.js` has its settings, made of the fields in `controls.js`.
 - **`web`** is plain JavaScript modules without a build step. Release builds embed it in the server.
@@ -42,6 +44,7 @@ cargo test --workspace                               # Rust
 cargo clippy --workspace --all-targets
 cargo fmt --all
 cd android && ./gradlew test                         # Kotlin
+cd gallery-srv && bun install && bun test            # gallery server
 ```
 
 The tests in `crates/server/tests` start a real server and talk to it like a watch or a browser would.

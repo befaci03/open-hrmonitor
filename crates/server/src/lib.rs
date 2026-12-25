@@ -9,6 +9,7 @@ pub mod hub;
 pub mod integrations;
 pub mod network;
 pub mod obs;
+pub mod online;
 pub mod pictures;
 pub mod rtc;
 pub mod rules;
@@ -23,13 +24,13 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn_with_state, map_response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 
 use crate::db::{Db, Settings};
 use crate::error::{ApiError, ApiResult};
 
 /// How the server was started.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Options {
     /// Where the server listens. Tells devices which address to use.
     pub listen: SocketAddr,
@@ -37,6 +38,8 @@ pub struct Options {
     pub behind_proxy: bool,
     /// Answer visitors from the internet although nothing is encrypted.
     pub allow_public_http: bool,
+    /// List of known widget galleries.
+    pub sources_url: String,
 }
 
 impl Default for Options {
@@ -45,6 +48,7 @@ impl Default for Options {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, hrm_protocol::DEFAULT_PORT)),
             behind_proxy: false,
             allow_public_http: false,
+            sources_url: online::KNOWN_SOURCES_URL.into(),
         }
     }
 }
@@ -62,6 +66,7 @@ pub struct Shared {
     pub triggers: api::TriggerLimiter,
     pub outbox: automations::Outbox,
     pub links: integrations::Links,
+    pub online: online::Online,
     /// Printed to the console on first run. Whoever can read it may create the account.
     pub setup_token: Mutex<Option<String>>,
     pub options: Options,
@@ -92,6 +97,7 @@ impl AppState {
             triggers: api::TriggerLimiter::default(),
             outbox: automations::Outbox::new()?,
             links: integrations::Links::default(),
+            online: online::Online::new()?,
             setup_token: Mutex::new((!has_owner).then(auth::random_token)),
             options,
         })))
@@ -141,6 +147,14 @@ pub fn router(state: AppState) -> Router {
         .route("/automations", get(automations::list).post(automations::create))
         .route("/automations/try", post(automations::try_out))
         .route("/automations/{id}", put(automations::update).delete(automations::delete))
+        .route("/online", get(online::show))
+        .route("/online/sync", post(online::sync_now))
+        .route("/online/check", post(online::check_source))
+        .route("/online/sources", post(online::add_source))
+        .route("/online/sources/{id}", delete(online::remove_source))
+        .route("/gallery", get(online::widgets))
+        .route("/gallery/{source}/{id}", get(online::widget))
+        .route("/gallery/{source}", post(online::submit).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/integrations", get(integrations::list).post(integrations::create))
         .route("/integrations/{id}", put(integrations::update).delete(integrations::delete))
         .route("/integrations/{id}/rotate", post(integrations::rotate))

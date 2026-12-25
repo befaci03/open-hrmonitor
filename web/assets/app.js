@@ -23,7 +23,7 @@ const PAGES = {
 
 /**
  * What every page can use. Events are "recent", "hr", "idle", "devices", "settings", "automations",
- * "integrations", "connection" and "reconnected". The latest state is kept, so that pages can draw themselves right away.
+ * "integrations", "online", "connection" and "reconnected". The latest state is kept, so that pages can draw themselves right away.
  */
 const context = Object.assign(new EventTarget(), {
   settings: null,
@@ -81,6 +81,7 @@ function catchUp() {
   loadDevices().catch(() => {});
   context.emit("automations");
   context.emit("integrations");
+  context.emit("online");
   context.emit("reconnected");
 }
 
@@ -128,6 +129,9 @@ function onMessage(message) {
       break;
     case "automations_changed":
       context.emit("automations");
+      break;
+    case "online_changed":
+      context.emit("online");
       break;
     case "integrations_changed":
       context.emit("integrations");

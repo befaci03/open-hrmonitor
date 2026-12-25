@@ -1,11 +1,12 @@
 import { api } from "./api.js";
 import { confirmAction, field, guarded, h, select, toast } from "./dom.js";
 import { LANGUAGES, plural, t } from "./i18n.js";
+import { onlineSection } from "./online.js";
 
 const number = (value, min, max, props = {}) => h("input", { type: "number", value, min, max, ...props });
 const checkbox = (checked) => h("input", { type: "checkbox", checked });
 
-export function settingsPage(main, context) {
+export function settingsPage(main, context, [part], signal) {
   const settings = structuredClone(context.settings);
   const { zones } = settings;
 
@@ -56,6 +57,7 @@ export function settingsPage(main, context) {
       if (!sure) return;
     }
     await api.put("/settings", {
+      ...context.settings,
       zones: {
         max_hr: Number(maxHr.value),
         limits: zoneLimits.map((input) => Number(input.value)),
@@ -83,7 +85,7 @@ export function settingsPage(main, context) {
   const clearHistory = guarded(async () => {
     const sure = await confirmAction({
       title: t("Delete all history?"),
-      body: "Every recorded reading is removed from this server. Devices and widgets stay.",
+      body: t("Every recorded reading is removed from this server. Devices and widgets stay."),
       action: t("Delete history"),
     });
     if (!sure) return;
@@ -152,8 +154,10 @@ export function settingsPage(main, context) {
       ),
       h("div", { class: "save-bar" }, h("button", { class: "button button-primary" }, t("Save settings"))),
     ),
+    onlineSection(context, signal),
     account(),
   );
+  if (part) document.getElementById(part)?.scrollIntoView();
 }
 
 function section(title, intro, ...fields) {

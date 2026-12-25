@@ -85,6 +85,21 @@ CREATE TABLE IF NOT EXISTS integrations (
     device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL,
     config    TEXT NOT NULL
 ) STRICT;
+-- Galleries of widgets, with what they had to offer the last time we asked.
+CREATE TABLE IF NOT EXISTS galleries (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    url       TEXT NOT NULL UNIQUE,
+    catalog   TEXT,
+    synced_at INTEGER,
+    error     TEXT
+) STRICT;
+-- The list of known galleries. Without a row, nothing was ever loaded from the internet.
+CREATE TABLE IF NOT EXISTS online (
+    id        INTEGER PRIMARY KEY CHECK (id = 1),
+    known     TEXT,
+    synced_at INTEGER,
+    error     TEXT
+) STRICT;
 PRAGMA user_version = 4;
 ";
 
@@ -189,6 +204,8 @@ pub struct Settings {
     /// Such as `en` or `pt-BR`.
     pub language: String,
     pub week_starts_sunday: bool,
+    /// How often to look for new widgets. Zero leaves it to the button.
+    pub sync_hours: u16,
 }
 
 impl Default for Settings {
@@ -209,6 +226,7 @@ impl Default for Settings {
             clock_12h: false,
             language: "en".into(),
             week_starts_sunday: false,
+            sync_hours: 0,
         }
     }
 }
@@ -238,6 +256,9 @@ impl Settings {
         let is_color = |text: &str| {
             text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
         };
+        if self.sync_hours > 720 {
+            return Err("Galleries can be synced at least once a month, or never.");
+        }
         // It becomes part of a file name.
         if !(2..=12).contains(&self.language.len())
             || !self.language.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')

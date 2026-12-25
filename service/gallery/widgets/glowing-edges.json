@@ -1,0 +1,22 @@
+{
+  "format": "open-hrmonitor-widget",
+  "version": 1,
+  "name": "Glowing edges",
+  "author": "befaci03",
+  "description": "The edges of the screen glow in zone 3 and pulse with your heart above that. Make it as large as your scene.",
+  "tags": [
+    "horror",
+    "fullscreen"
+  ],
+  "config": {
+    "mode": "code",
+    "code": {
+      "width": 1920,
+      "height": 1080,
+      "html": "<div class=\"glow\"></div>\n",
+      "css": ".glow {\n  position: fixed;\n  inset: 0;\n  opacity: 0;\n  box-shadow: inset 0 0 160px 20px var(--zone-color);\n  transition: opacity 1s;\n}\n.zone-3 .glow { opacity: 0.35; }\n.zone-4 .glow { opacity: 0.6; animation: glow var(--beat) infinite; }\n.zone-5 .glow { opacity: 0.9; animation: glow var(--beat) infinite; }\n@keyframes glow { 50% { opacity: 0.25; } }\n",
+      "js": ""
+    }
+  },
+  "pictures": {}
+}
