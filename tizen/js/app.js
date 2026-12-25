@@ -12,6 +12,7 @@
   var onWrist = true;
   var lastSent = 0;
   var problem = "";
+  var batteryListener = null;
 
   function id(name) { return document.getElementById(name); }
 
@@ -82,6 +83,26 @@
     show();
   }
 
+  /** Tell the server now, after every reconnection and whenever it changes. */
+  function watchBattery() {
+    function tell(battery) {
+      if (connection) connection.sendBattery(Math.round(battery.level * 100), battery.isCharging);
+    }
+    function ask() {
+      try {
+        tizen.systeminfo.getPropertyValue("BATTERY", tell, function () {});
+      } catch (error) {
+        console.warn("cannot read the battery: " + error.message);
+      }
+    }
+    connection.onReady(ask);
+    try {
+      if (batteryListener === null) batteryListener = tizen.systeminfo.addPropertyValueChangeListener("BATTERY", tell);
+    } catch (error) {
+      console.warn("cannot watch the battery: " + error.message);
+    }
+  }
+
   function keepAwake(on) {
     // The processor has to stay awake even when the screen does not.
     try {
@@ -110,6 +131,7 @@
         }
         show();
       });
+      watchBattery();
       try {
         tizen.humanactivitymonitor.start("HRM", onReading);
         keepAwake(true);

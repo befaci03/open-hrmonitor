@@ -14,6 +14,17 @@ The number turns pale when the last reading is older than 15 seconds.
 **Pair a device** shows a code that works once, for five minutes. Click a name to change it.
 **Remove** locks the device out and deletes its history.
 
+| Color | |
+| --- | --- |
+| Green | Measuring |
+| Orange | Connected, but no heart rate arrives: the watch is off the wrist, measuring was stopped or the sensor finds nothing |
+| Gray | Not connected, with the time it was last seen |
+
+The battery shows up for devices that tell it, and turns red at 20 %.
+
+When the connection drops, devices keep their readings and fill the gap in the history once they are back. If
+the server got a new address, watches and phones look for it on the network by themselves.
+
 When several devices measure at once, the one that started keeps the screen until it has been quiet for
 10 seconds. Choose a **Preferred device** in the settings to let that one win whenever it measures. A
 widget can also be tied to a single device under **Show readings from**, for example when two people

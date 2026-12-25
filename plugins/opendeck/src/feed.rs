@@ -14,8 +14,8 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::link::Link;
 
 const KEEP: Duration = Duration::from_secs(300);
-/// The server pings every 20 seconds, so silence this long means the connection is dead.
-const SILENCE: Duration = Duration::from_secs(60);
+/// The server pings every 15 seconds, so silence this long means the connection is dead.
+const SILENCE: Duration = Duration::from_secs(40);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Status {
@@ -107,7 +107,7 @@ async fn keep_connected(link: Link, sender: watch::Sender<State>) {
             pause = Duration::from_secs(1);
         }
         tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_secs(15));
+        pause = (pause * 2).min(Duration::from_secs(5));
     }
 }
 

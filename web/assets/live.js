@@ -151,6 +151,7 @@ export function livePage(main, context, _, signal) {
     draw();
   };
   for (const type of ["hr", "idle", "recent", "devices", "settings"]) context.addEventListener(type, refresh, { signal });
+  context.addEventListener("reconnected", load, { signal });
   const observer = new ResizeObserver(draw);
   observer.observe(canvas);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw, { signal });

@@ -70,6 +70,16 @@ pub enum DeviceMessage {
     /// A live reading. The server stamps it on arrival, so watch clock skew is harmless.
     Hr {
         bpm: u16,
+        /// Milliseconds between the latest beats, from sensors that know them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rr: Vec<u16>,
+    },
+    /// How the device itself is doing.
+    Status {
+        /// Percent.
+        battery: u8,
+        #[serde(default)]
+        charging: bool,
     },
     /// Past readings with their own timestamps. Resending the same ones is safe.
     History {
@@ -96,6 +106,8 @@ pub enum DeviceReply {
     Ack {
         accepted: usize,
     },
+    /// Sent now and then, for devices that cannot see WebSocket pings. Silence means a dead line.
+    Alive,
     Error {
         code: ErrorCode,
         message: String,
@@ -144,6 +156,8 @@ pub enum ViewerEvent {
     Event {
         name: String,
     },
+    /// Sent now and then, because browsers cannot see WebSocket pings. Silence means a dead line.
+    Alive,
     /// The device list changed. Only sent on `/ws/live`.
     DevicesChanged,
     /// The settings changed. Only sent on `/ws/live`.
@@ -176,6 +190,12 @@ pub struct Reading {
     pub min: u16,
     pub avg: u16,
     pub max: u16,
+    /// Heart rate variability (RMSSD) in milliseconds, from sensors that tell the time between beats.
+    #[serde(default)]
+    pub hrv: Option<u16>,
+    /// Charge of the device in percent, if it told us.
+    #[serde(default)]
+    pub battery: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,7 +272,7 @@ mod tests {
     #[test]
     fn device_messages_use_the_documented_shape() {
         let hr: DeviceMessage = serde_json::from_str(r#"{"type":"hr","bpm":72}"#).unwrap();
-        assert_eq!(hr, DeviceMessage::Hr { bpm: 72 });
+        assert_eq!(hr, DeviceMessage::Hr { bpm: 72, rr: Vec::new() });
 
         let pair: DeviceMessage =
             serde_json::from_str(r#"{"type":"pair","code":"123456","name":"Watch","kind":"toaster"}"#).unwrap();

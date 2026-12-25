@@ -215,11 +215,45 @@ pub struct DeviceView {
     #[serde(flatten)]
     device: Device,
     online: bool,
+    /// Whether readings are coming in. A device can be connected and still have nothing to say.
+    measuring: bool,
+    battery: Option<u8>,
+    charging: bool,
 }
 
 pub async fn list_devices(State(state): State<AppState>, _: Session) -> ApiResult<Json<Vec<DeviceView>>> {
     let devices = state.db.call(|db| db::devices(db)).await?;
-    Ok(Json(devices.into_iter().map(|device| DeviceView { online: state.hub.is_online(device.id), device }).collect()))
+    let view = |device: Device| {
+        let battery = state.hub.battery(device.id);
+        DeviceView {
+            online: state.hub.is_online(device.id),
+            measuring: state.hub.is_measuring(device.id),
+            battery: battery.map(|battery| battery.percent),
+            charging: battery.is_some_and(|battery| battery.charging),
+            device,
+        }
+    };
+    Ok(Json(devices.into_iter().map(view).collect()))
+}
+
+#[derive(Deserialize)]
+pub struct ProofRequest {
+    device: i64,
+    nonce: String,
+}
+
+/// Show a device that this is the server it was paired with, before it sends its token to a new address.
+///
+/// Both sides know the hash of the token. The nonce has a fixed length, so an answer says nothing about
+/// the answer to any other question.
+pub async fn prove(State(state): State<AppState>, Query(body): Query<ProofRequest>) -> ApiResult<Json<Value>> {
+    if body.nonce.len() != 32 || !body.nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(ApiError::bad_request("The nonce must be 32 hexadecimal digits."));
+    }
+    let hash = state.db.call(move |db| db::device_token_hash(db, body.device)).await?;
+    // Do not tell strangers which devices exist: an unknown one gets an answer that is merely wrong.
+    let hash = hash.unwrap_or_else(|| auth::hash_token(&auth::random_token()).to_vec());
+    Ok(Json(json!({ "proof": auth::proof(&hash, &body.nonce) })))
 }
 
 #[derive(Deserialize)]
@@ -399,6 +433,8 @@ pub fn reading(state: &AppState, device_id: i64, current: Current) -> Reading {
         min: current.min,
         avg: current.avg,
         max: current.max,
+        hrv: current.hrv,
+        battery: current.battery,
     }
 }
 

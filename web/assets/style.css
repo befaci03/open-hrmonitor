@@ -12,6 +12,7 @@
   --pen-ink: #ffffff;
   --spread: #cf1f3c2e;
   --good: #14795c;
+  --warn: #a85300;
   --focus: #3a53d0;
 }
 
@@ -29,6 +30,7 @@
     --pen-ink: #2a0a12;
     --spread: #ff657933;
     --good: #5fd3ac;
+    --warn: #ffb35c;
     --focus: #a3b3ff;
   }
 }
@@ -46,6 +48,7 @@
   --pen-ink: #2a0a12;
   --spread: #ff657933;
   --good: #5fd3ac;
+  --warn: #ffb35c;
   --focus: #a3b3ff;
 }
 
@@ -613,7 +616,48 @@ input[type="color"] {
   color: var(--good);
 }
 
-.status-on::before {
+.status-quiet {
+  color: var(--warn);
+}
+
+.device-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+}
+
+.battery {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.battery-icon {
+  display: block;
+  width: 24px;
+  height: 12px;
+  padding: 1px;
+  border: 1.5px solid currentcolor;
+  border-radius: 3px;
+}
+
+.battery-level {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: currentcolor;
+}
+
+.battery.is-low {
+  color: var(--pen);
+}
+
+.status-on::before,
+.status-quiet::before {
   content: "";
   display: inline-block;
   width: 9px;

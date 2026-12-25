@@ -18,15 +18,28 @@ const RECENT_MS: i64 = 5 * 60_000;
 const CLOCK_SLACK_MS: i64 = 2_000;
 /// Bounds memory if a device floods us with readings.
 const MAX_RECENT: usize = 1200;
+/// Readings from longer ago arrive late, so they do not prove that somebody is measuring now.
+const LIVE_MS: i64 = 60_000;
+/// Variability is measured over this long, and needs at least this many beats.
+const HRV_WINDOW_MS: i64 = 60_000;
+const HRV_MIN_BEATS: usize = 20;
 
 /// What to put on screen for a source right now.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Current {
     pub ts: i64,
     pub bpm: u16,
     pub min: u16,
     pub avg: u16,
     pub max: u16,
+    pub hrv: Option<u16>,
+    pub battery: Option<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +54,10 @@ pub enum Event {
         was_active: bool,
     },
     DevicesChanged,
+    BatteryChanged {
+        device_id: i64,
+        battery: Battery,
+    },
     DeviceRevoked(i64),
     WidgetChanged(i64),
     /// Another app called the trigger link of a widget.
@@ -81,11 +98,49 @@ struct Source {
     total: u64,
     count: u64,
     idle: bool,
+    /// Times between beats, with the moment they arrived.
+    beats: VecDeque<(i64, u16)>,
+}
+
+/// Tells devices that measure from those that are only connected.
+#[derive(Clone, Copy, Debug)]
+struct Pace {
+    heard_at: i64,
+    /// Usual time between two readings.
+    every: i64,
+}
+
+impl Pace {
+    /// Devices may send every second or every half a minute, so judge them by their own habits.
+    fn is_quiet(&self, now: i64) -> bool {
+        now - self.heard_at > (self.every * 5 / 2).clamp(8_000, 90_000)
+    }
 }
 
 impl Source {
     fn new() -> Self {
-        Self { recent: VecDeque::new(), min: u16::MAX, max: 0, total: 0, count: 0, idle: true }
+        Self { recent: VecDeque::new(), min: u16::MAX, max: 0, total: 0, count: 0, idle: true, beats: VecDeque::new() }
+    }
+
+    fn push_beats(&mut self, now: i64, beats: &[u16]) {
+        // 300 to 2000 ms is 200 to 30 BPM. The rest are beats that the sensor missed or made up.
+        self.beats.extend(beats.iter().filter(|beat| (300..=2000).contains(*beat)).map(|beat| (now, *beat)));
+        while self.beats.len() > 400 || self.beats.front().is_some_and(|(at, _)| now - at > HRV_WINDOW_MS) {
+            self.beats.pop_front();
+        }
+    }
+
+    /// RMSSD: how much one beat differs from the next.
+    fn hrv(&self) -> Option<u16> {
+        if self.beats.len() < HRV_MIN_BEATS {
+            return None;
+        }
+        let steps =
+            self.beats.iter().zip(self.beats.iter().skip(1)).map(|((_, a), (_, b))| f64::from(*a) - f64::from(*b));
+        // A step this large is a skipped beat and would drown everything else.
+        let steps: Vec<f64> = steps.filter(|step| step.abs() < 250.0).collect();
+        let mean = steps.iter().map(|step| step * step).sum::<f64>() / steps.len().max(1) as f64;
+        Some(mean.sqrt().round() as u16)
     }
 
     fn latest_ts(&self) -> Option<i64> {
@@ -125,6 +180,8 @@ impl Source {
             min: self.min,
             avg: ((self.total + self.count / 2) / self.count) as u16,
             max: self.max,
+            hrv: self.hrv(),
+            battery: None,
         })
     }
 }
@@ -132,12 +189,20 @@ impl Source {
 #[derive(Default)]
 struct Inner {
     sources: HashMap<i64, Source>,
+    /// Devices that are measuring right now.
+    paces: HashMap<i64, Pace>,
+    batteries: HashMap<i64, Battery>,
     connections: HashMap<i64, usize>,
     active: Option<i64>,
     tuning: Tuning,
 }
 
 impl Inner {
+    fn current_of(&self, device_id: i64) -> Option<Current> {
+        let current = self.sources.get(&device_id)?.current(self.tuning.smoothing)?;
+        Some(Current { battery: self.batteries.get(&device_id).map(|battery| battery.percent), ..current })
+    }
+
     fn takes_over(&self, device_id: i64, ts: i64) -> bool {
         let Some(active) = self.active.filter(|active| *active != device_id) else { return true };
         let Some(active_ts) = self.sources.get(&active).and_then(Source::latest_ts) else { return true };
@@ -180,16 +245,31 @@ impl Hub {
 
     /// Record readings, oldest first, and announce the newest one. Late arrivals are ignored.
     pub fn publish(&self, device_id: i64, samples: &[Sample]) {
+        self.publish_with_beats(device_id, samples, &[]);
+    }
+
+    pub fn publish_with_beats(&self, device_id: i64, samples: &[Sample], beats: &[u16]) {
+        let now = crate::now_ms();
         let mut inner = self.lock();
-        let smoothing = inner.tuning.smoothing;
         let source = inner.sources.entry(device_id).or_insert_with(Source::new);
         // The clock was set back, for example by a time server. Without a fresh start, everything
         // would look late until the clock has caught up.
-        if source.latest_ts().is_some_and(|latest| latest > crate::now_ms() + CLOCK_SLACK_MS) {
+        if source.latest_ts().is_some_and(|latest| latest > now + CLOCK_SLACK_MS) {
             *source = Source::new();
         }
         let news = samples.iter().filter(|sample| source.push(**sample)).count();
-        let Some(current) = source.current(smoothing).filter(|_| news > 0) else { return };
+        source.push_beats(now, beats);
+        let Some(current) = inner.current_of(device_id).filter(|_| news > 0) else { return };
+        if now - current.ts < LIVE_MS {
+            // Several readings can arrive at once, which says nothing about the pace.
+            let before = inner.paces.get(&device_id);
+            let every = before.map_or(1_000, |pace| (now - pace.heard_at).max(pace.every / 2));
+            let started = before.is_none();
+            inner.paces.insert(device_id, Pace { heard_at: now, every });
+            if started {
+                self.send(Event::DevicesChanged);
+            }
+        }
 
         let active = inner.takes_over(device_id, current.ts);
         if active {
@@ -199,9 +279,37 @@ impl Hub {
         self.send(Event::Sample { device_id, current, active });
     }
 
+    /// Notice devices that went quiet without saying so. Call this every second or so.
+    pub fn look_after_quiet_devices(&self, now: i64) {
+        let mut inner = self.lock();
+        let before = inner.paces.len();
+        inner.paces.retain(|_, pace| !pace.is_quiet(now));
+        if inner.paces.len() < before {
+            self.send(Event::DevicesChanged);
+        }
+    }
+
+    pub fn is_measuring(&self, device_id: i64) -> bool {
+        self.lock().paces.contains_key(&device_id)
+    }
+
+    pub fn set_battery(&self, device_id: i64, battery: Battery) {
+        if self.lock().batteries.insert(device_id, battery) != Some(battery) {
+            self.send(Event::BatteryChanged { device_id, battery });
+            self.send(Event::DevicesChanged);
+        }
+    }
+
+    pub fn battery(&self, device_id: i64) -> Option<Battery> {
+        self.lock().batteries.get(&device_id).copied()
+    }
+
     /// A device stopped measuring. Its session statistics survive a short break.
     pub fn idle(&self, device_id: i64) {
         let mut inner = self.lock();
+        if inner.paces.remove(&device_id).is_some() {
+            self.send(Event::DevicesChanged);
+        }
         match inner.sources.get_mut(&device_id) {
             Some(source) if !source.idle => source.idle = true,
             _ => return,
@@ -216,14 +324,16 @@ impl Hub {
     /// Drop everything known about a device.
     pub fn forget(&self, device_id: i64) {
         self.idle(device_id);
-        self.lock().sources.remove(&device_id);
+        let mut inner = self.lock();
+        inner.sources.remove(&device_id);
+        inner.batteries.remove(&device_id);
     }
 
     /// Latest reading of a device, or of whichever source is active.
     pub fn current(&self, device_id: Option<i64>) -> Option<(i64, Current)> {
         let inner = self.lock();
         let id = device_id.or(inner.active)?;
-        Some((id, inner.sources.get(&id)?.current(inner.tuning.smoothing)?))
+        Some((id, inner.current_of(id)?))
     }
 
     /// The last few minutes of a device, or of whichever source is active.
@@ -350,6 +460,43 @@ mod tests {
         assert!(hub.is_online(1));
         drop(second);
         assert!(!hub.is_online(1));
+    }
+
+    #[test]
+    fn a_connected_device_is_not_always_a_measuring_one() {
+        let hub = Hub::default();
+        let now = crate::now_ms();
+        assert!(!hub.is_measuring(1));
+        hub.publish(1, &at(now - 600_000));
+        assert!(!hub.is_measuring(1), "a late reading is no proof");
+        hub.publish(1, &at(now));
+        assert!(hub.is_measuring(1));
+        hub.look_after_quiet_devices(now + 5_000);
+        assert!(hub.is_measuring(1));
+        hub.look_after_quiet_devices(now + 10_000);
+        assert!(!hub.is_measuring(1));
+        hub.publish(1, &at(now + 1));
+        hub.idle(1);
+        assert!(!hub.is_measuring(1), "it said so itself");
+    }
+
+    #[test]
+    fn slow_devices_get_more_time_before_they_count_as_quiet() {
+        assert!(!Pace { heard_at: 0, every: 30_000 }.is_quiet(60_000));
+        assert!(Pace { heard_at: 0, every: 30_000 }.is_quiet(80_000));
+        assert!(Pace { heard_at: 0, every: 1_000 }.is_quiet(9_000));
+    }
+
+    #[test]
+    fn variability_needs_enough_beats_and_ignores_missed_ones() {
+        let hub = Hub::default();
+        let now = crate::now_ms();
+        hub.publish_with_beats(1, &at(now), &[800, 840, 800]);
+        assert_eq!(hub.current(Some(1)).unwrap().1.hrv, None);
+        let beats: Vec<u16> = (0..30).map(|beat| if beat == 15 { 1700 } else { 800 + (beat % 2) * 40 }).collect();
+        hub.publish_with_beats(1, &at(now + 1), &beats);
+        let hrv = hub.current(Some(1)).unwrap().1.hrv.unwrap();
+        assert!((38..=40).contains(&hrv), "{hrv}");
     }
 
     #[test]

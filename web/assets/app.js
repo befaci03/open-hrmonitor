@@ -19,8 +19,8 @@ const PAGES = {
 };
 
 /**
- * What every page can use. Events are "recent", "hr", "idle", "devices", "settings", "automations" and
- * "connection". The latest state is kept, so that pages can draw themselves right away.
+ * What every page can use. Events are "recent", "hr", "idle", "devices", "settings", "automations",
+ * "connection" and "reconnected". The latest state is kept, so that pages can draw themselves right away.
  */
 const context = Object.assign(new EventTarget(), {
   settings: null,
@@ -56,6 +56,14 @@ async function loadSettings() {
   context.settings = await api.get("/settings");
   applyTheme(context.settings.theme);
   context.emit("settings");
+}
+
+/** Whatever changed while the connection was gone went past us. */
+function catchUp() {
+  loadSettings().catch(() => {});
+  loadDevices().catch(() => {});
+  context.emit("automations");
+  context.emit("reconnected");
 }
 
 async function loadDevices() {
@@ -168,7 +176,10 @@ async function signedIn() {
   app.replaceChildren(...shell());
   stream = openStream("/ws/live", {
     onMessage,
-    onUp: () => setConnected(true),
+    onUp: (again) => {
+      setConnected(true);
+      if (again) catchUp();
+    },
     onDown: () => setConnected(false),
     onRefused: signedOut,
   });

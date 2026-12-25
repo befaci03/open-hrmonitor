@@ -16,6 +16,8 @@ import io.github.befaci03.hrmonitor.core.ConnectionState
 import io.github.befaci03.hrmonitor.core.CredentialStore
 import io.github.befaci03.hrmonitor.core.Sample
 import io.github.befaci03.hrmonitor.core.ServerConnection
+import io.github.befaci03.hrmonitor.core.nearbyServers
+import io.github.befaci03.hrmonitor.core.networkChanges
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,7 +56,8 @@ class RelayService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hrmonitor:relay")
             .apply { acquire() }
 
-        val server = ServerConnection(credentials)
+        val store = CredentialStore(this)
+        val server = ServerConnection(credentials, { nearbyServers(this) }, store::save)
         connection = server
         mutableState.value = RelayState(running = true, connection = ConnectionState.CONNECTING)
         server.start(scope)
@@ -67,6 +70,7 @@ class RelayService : Service() {
                 }
             }
         }
+        scope.launch { networkChanges(this@RelayService).collect { server.onNetworkChanged() } }
         val source = when (kind) {
             SourceKind.HEALTH_CONNECT -> HealthConnectSource(this)
             SourceKind.BLUETOOTH -> BluetoothSource(this)
@@ -75,7 +79,7 @@ class RelayService : Service() {
             source.events().collect { event ->
                 when (event) {
                     is SourceEvent.Live -> {
-                        server.sendHeartRate(event.bpm)
+                        server.sendHeartRate(event.bpm, event.beats)
                         show(Sample(System.currentTimeMillis(), event.bpm))
                     }
                     is SourceEvent.Past -> {
@@ -83,6 +87,7 @@ class RelayService : Service() {
                         event.onStored()
                         event.samples.lastOrNull()?.let(::show)
                     }
+                    is SourceEvent.Charge -> server.sendBattery(event.percent, false)
                     SourceEvent.Lost -> server.sendIdle()
                 }
             }

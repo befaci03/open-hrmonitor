@@ -10,8 +10,11 @@ enum class SourceKind(val wireName: String) {
 
 /** What a source has to say. */
 sealed interface SourceEvent {
-    /** Measured just now. */
-    data class Live(val bpm: Int) : SourceEvent
+    /** Measured just now, with the milliseconds between the latest beats if the sensor knows them. */
+    data class Live(val bpm: Int, val beats: List<Int> = emptyList()) : SourceEvent
+
+    /** The battery of the sensor, not of the phone. */
+    data class Charge(val percent: Int) : SourceEvent
 
     /** Measured earlier. `onStored` runs once the server has all of it. */
     class Past(val samples: List<Sample>, val onStored: () -> Unit) : SourceEvent

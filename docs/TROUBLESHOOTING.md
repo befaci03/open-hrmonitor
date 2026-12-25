@@ -28,6 +28,12 @@ too, open it in the browser of your phone:
   automatic search. For ufw, that is `sudo ufw allow 7373/tcp` and `sudo ufw allow 5353/udp`.
 - Neither helps: guest networks and some mesh routers keep devices apart. Use the main network.
 
+**The device is orange**: it is connected, but sends no heart rate. Tighten the strap, and check that measuring
+was started on the watch. Some watches stop measuring when they think they were taken off.
+
+**It does not reconnect**: watches save power by turning Wi-Fi off, and catch up as soon as it is back. After
+moving the server to another address, give it a minute, or pair again if it is on another network.
+
 **The code is refused**: codes work once, for five minutes and five guesses. Get a new one.
 
 **The readings of my Galaxy Fit are late**: that is as good as it gets. The band only talks to Samsung

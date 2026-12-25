@@ -443,6 +443,10 @@ pub fn device_by_token(db: &Connection, token_hash: &[u8]) -> rusqlite::Result<O
     db.query_row("SELECT id FROM devices WHERE token_hash = ?1", [token_hash], |row| row.get(0)).optional()
 }
 
+pub fn device_token_hash(db: &Connection, id: i64) -> rusqlite::Result<Option<Vec<u8>>> {
+    db.query_row("SELECT token_hash FROM devices WHERE id = ?1", [id], |row| row.get(0)).optional()
+}
+
 pub fn insert_device(
     db: &Connection,
     name: &str,

@@ -228,13 +228,13 @@ export class CanvasEditor {
     return [(event.clientX - box.left) * this.#zoom, (event.clientY - box.top) * this.#zoom];
   }
 
-  #hit([x, y]) {
-    for (let index = this.#layout.elements.length - 1; index >= 0; index--) {
-      const element = this.#layout.elements[index];
-      const [dx, dy] = rotate(x - element.x - element.w / 2, y - element.y - element.h / 2, -element.rotation);
-      if (Math.abs(dx) <= element.w / 2 && Math.abs(dy) <= element.h / 2) return index;
-    }
-    return -1;
+  /** Everything under this point, topmost first. */
+  #hits([x, y]) {
+    const under = ({ x: left, y: top, w, h: height, rotation }) => {
+      const [dx, dy] = rotate(x - left - w / 2, y - top - height / 2, -rotation);
+      return Math.abs(dx) <= w / 2 && Math.abs(dy) <= height / 2;
+    };
+    return this.#layout.elements.flatMap((element, index) => (under(element) ? [index] : [])).reverse();
   }
 
   #press(event) {
@@ -249,12 +249,17 @@ export class CanvasEditor {
     const start = this.#toCanvas(event);
     const handle = event.target.closest(".handle");
     let drag;
+    let next = -1;
     if (handle?.classList.contains("handle-rotate")) drag = this.#rotateDrag();
     else if (handle) drag = this.#resizeDrag(Number(handle.dataset.dx), Number(handle.dataset.dy));
     else {
-      const hit = this.#hit(start);
-      if (hit !== this.#selected) this.#select(hit);
-      if (hit === -1) return;
+      const hits = this.#hits(start);
+      const at = hits.indexOf(this.#selected);
+      // Whoever selected something means that, also when it lies below something else. Only a click
+      // that did not turn into a drag goes on to the next element underneath.
+      if (at === -1) this.#select(hits[0] ?? -1);
+      else if (hits.length > 1) next = hits[(at + 1) % hits.length];
+      if (!hits.length) return;
       drag = this.#moveDrag();
     }
 
@@ -272,10 +277,11 @@ export class CanvasEditor {
       }
       drag(at[0] - start[0], at[1] - start[1], move, at);
     }, { signal });
-    const end = () => {
+    const end = (event) => {
       controller.abort();
       this.#guides.replaceChildren();
       if (moved) this.#showPanel();
+      else if (next !== -1 && event.type === "pointerup") this.#select(next);
     };
     this.#overlay.addEventListener("pointerup", end, { signal });
     this.#overlay.addEventListener("pointercancel", end, { signal });

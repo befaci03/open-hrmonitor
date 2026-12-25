@@ -54,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
 
     let mut ticks = tokio::time::interval(Duration::from_millis(cli.interval_ms));
     let mut ready = false;
+    let mut sent = 0_u64;
     let mut bpm = f64::from(cli.around);
     // Effort drifts slowly; the reading chases it with a little noise, like a real heart would.
     let mut target = bpm;
@@ -61,6 +62,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::select! {
             message = socket.next() => match message.context("the server closed the connection")?? {
                 Message::Text(text) => match serde_json::from_str(&text)? {
+                    DeviceReply::Alive => {}
                     DeviceReply::Paired { token, .. } => {
                         println!("Paired. Next time run with --token {token}");
                         ready = true;
@@ -78,7 +80,15 @@ async fn main() -> anyhow::Result<()> {
                 }
                 bpm += (target - bpm) * 0.08 + (fastrand::f64() - 0.5) * 2.5;
                 let reading = bpm.round().clamp(40.0, 220.0) as u16;
-                socket.send(encode(&DeviceMessage::Hr { bpm: reading })?).await?;
+                let beat = 60_000.0 / bpm;
+                let rr = vec![(beat + (fastrand::f64() - 0.5) * 60.0) as u16];
+                socket.send(encode(&DeviceMessage::Hr { bpm: reading, rr })?).await?;
+                // One percent a minute, which is not that far from the truth.
+                if sent.is_multiple_of(60) {
+                    let battery = 100 - (sent / 60 % 100) as u8;
+                    socket.send(encode(&DeviceMessage::Status { battery, charging: false })?).await?;
+                }
+                sent += 1;
                 println!("{reading} BPM");
             }
         }

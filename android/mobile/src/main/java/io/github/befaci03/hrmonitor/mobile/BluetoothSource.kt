@@ -30,6 +30,8 @@ private fun shortUuid(id: Int): UUID = UUID.fromString("%08x-0000-1000-8000-0080
 
 private val HEART_RATE_SERVICE = shortUuid(0x180D)
 private val HEART_RATE_MEASUREMENT = shortUuid(0x2A37)
+private val BATTERY_SERVICE = shortUuid(0x180F)
+private val BATTERY_LEVEL = shortUuid(0x2A19)
 private val CLIENT_CONFIGURATION = shortUuid(0x2902)
 
 /** Any sensor that speaks the standard Bluetooth heart rate profile. */
@@ -94,6 +96,30 @@ class BluetoothSource(private val context: Context) : HeartRateSource {
                 gatt.enable(configuration)
             }
 
+            // One question at a time, or Bluetooth drops the second one.
+            @Suppress("DEPRECATION")
+            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                gatt.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_LEVEL)?.let(gatt::readCharacteristic)
+            }
+
+            override fun onCharacteristicRead(
+                gatt: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+                value: ByteArray,
+                status: Int,
+            ) = onCharge(status, value)
+
+            @Deprecated("Called instead of the one above before Android 13")
+            @Suppress("DEPRECATION")
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                if (Build.VERSION.SDK_INT < 33) characteristic.value?.let { onCharge(status, it) }
+            }
+
+            private fun onCharge(status: Int, value: ByteArray) {
+                val percent = value.firstOrNull()?.toInt() ?: return
+                if (status == BluetoothGatt.GATT_SUCCESS && percent in 0..100) trySendBlocking(SourceEvent.Charge(percent))
+            }
+
             override fun onCharacteristicChanged(
                 gatt: BluetoothGatt,
                 characteristic: BluetoothGattCharacteristic,
@@ -109,7 +135,7 @@ class BluetoothSource(private val context: Context) : HeartRateSource {
             private fun onValue(value: ByteArray) {
                 val measurement = HeartRateMeasurement.parse(value) ?: return
                 trySendBlocking(
-                    if (measurement.hasContact && measurement.bpm > 0) SourceEvent.Live(measurement.bpm)
+                    if (measurement.hasContact && measurement.bpm > 0) SourceEvent.Live(measurement.bpm, measurement.beats)
                     else SourceEvent.Lost,
                 )
             }

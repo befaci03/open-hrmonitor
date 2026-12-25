@@ -18,6 +18,20 @@ const GUIDES = [
   ["Chest straps and other sensors", "Install the phone app and pick Bluetooth sensor as the source."],
 ];
 
+function battery({ battery: percent, charging }) {
+  const level = h("span", { class: "battery-level" });
+  level.style.width = `${percent}%`;
+  const low = percent <= 20 && !charging;
+  return h(
+    "span",
+    { class: `battery ${low ? "is-low" : ""}`, title: charging ? "Charging" : "Battery" },
+    h("span", { class: "battery-icon", "aria-hidden": "true" }, level),
+    `${percent} %`,
+    charging && h("span", { class: "visually-hidden" }, ", charging"),
+    charging && h("span", { "aria-hidden": "true" }, "⚡"),
+  );
+}
+
 export function devicesPage(main, context, _, signal) {
   const list = h("ul", { class: "cards" });
   main.append(
@@ -61,10 +75,15 @@ export function devicesPage(main, context, _, signal) {
       await api.delete(`/devices/${device.id}`);
       toast("Device removed.");
     });
+    const [state, text] = device.measuring && device.online
+      ? ["status-on", "Measuring"]
+      : device.online
+        ? ["status-quiet", "Connected, but not measuring"]
+        : ["", `Last seen ${ago(Date.now() - device.last_seen)}`];
     return h(
       "li",
       { class: "card device" },
-      h("span", { class: `status ${device.online ? "status-on" : ""}` }, device.online ? "Connected" : `Last seen ${ago(Date.now() - device.last_seen)}`),
+      h("div", { class: "device-state" }, h("span", { class: `status ${state}` }, text), device.battery !== null && battery(device)),
       name,
       h("p", {}, device.model || KINDS[device.kind] || KINDS.other),
       h("button", { class: "button button-quiet", onclick: remove }, "Remove"),

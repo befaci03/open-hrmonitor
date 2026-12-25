@@ -2,11 +2,12 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use anyhow::{Context, bail};
+use axum::serve::ListenerExt;
 use clap::{Parser, Subcommand};
 use hrm_protocol::MDNS_SERVICE;
 use hrm_server::automations::run_automations;
 use hrm_server::db::{self, Db};
-use hrm_server::{AppState, Options, network, router, run_housekeeping};
+use hrm_server::{AppState, Options, network, router, run_housekeeping, run_watch};
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use tokio::net::TcpListener;
 
@@ -134,7 +135,12 @@ async fn main() -> anyhow::Result<()> {
     };
 
     tokio::spawn(run_housekeeping(state.clone()));
+    tokio::spawn(run_watch(state.clone()));
     tokio::spawn(run_automations(state.clone()));
+    // Readings are tiny. Do not let the network stack wait for more to fill a packet.
+    let listener = listener.tap_io(|stream| {
+        let _ = stream.set_nodelay(true);
+    });
     let service = router(state).into_make_service_with_connect_info::<SocketAddr>();
     tokio::select! {
         result = axum::serve(listener, service) => result?,

@@ -418,7 +418,18 @@ mod tests {
     use super::*;
 
     fn reading() -> Reading {
-        Reading { bpm: 128, zone: 2, alert: None, age_ms: 0, device_id: 1, min: 87, avg: 114, max: 151 }
+        Reading {
+            bpm: 128,
+            zone: 2,
+            alert: None,
+            age_ms: 0,
+            device_id: 1,
+            min: 87,
+            avg: 114,
+            max: 151,
+            hrv: Some(42),
+            battery: Some(80),
+        }
     }
 
     /// Number of pixels that are not plain background.

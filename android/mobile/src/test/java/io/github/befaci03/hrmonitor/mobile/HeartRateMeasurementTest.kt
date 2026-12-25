@@ -20,6 +20,14 @@ class HeartRateMeasurementTest {
     }
 
     @Test
+    fun `reads the time between beats, also behind other fields`() {
+        assertEquals(listOf(1000, 500), parse(0x10, 60, 0x00, 0x04, 0x00, 0x02)?.beats)
+        assertEquals(listOf(1000), parse(0x18, 60, 9, 9, 0x00, 0x04)?.beats)
+        assertEquals(listOf(1000), parse(0x11, 60, 0, 0x00, 0x04)?.beats)
+        assertEquals("half a value", emptyList<Int>(), parse(0x10, 60, 0x00)?.beats)
+    }
+
+    @Test
     fun `ignores broken packets`() {
         assertNull(parse())
         assertNull(parse(0x00))

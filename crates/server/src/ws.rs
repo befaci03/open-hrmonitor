@@ -19,12 +19,12 @@ use crate::api::{clean_name, reading};
 use crate::auth::{self, Session, TokenHash};
 use crate::db::{self, Widget};
 use crate::error::{ApiError, ApiResult};
-use crate::hub::Event;
+use crate::hub::{Battery, Event};
 use crate::{AppState, now_ms, pictures};
 
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
-const PING_EVERY: Duration = Duration::from_secs(20);
-const DEAD_AFTER: Duration = Duration::from_secs(60);
+const PING_EVERY: Duration = Duration::from_secs(15);
+const DEAD_AFTER: Duration = Duration::from_secs(40);
 /// Fits a full `history` batch with room to spare.
 const MAX_MESSAGE: usize = 128 * 1024;
 
@@ -111,7 +111,10 @@ async fn device_session(state: AppState, mut socket: WebSocket) {
                 }
             }
             _ = ping.tick() => {
-                if last_heard.elapsed() > DEAD_AFTER || socket.send(Message::Ping(Default::default())).await.is_err() {
+                if last_heard.elapsed() > DEAD_AFTER
+                    || socket.send(Message::Ping(Default::default())).await.is_err()
+                    || send(&mut socket, &DeviceReply::Alive).await.is_err()
+                {
                     break;
                 }
             }
@@ -178,13 +181,17 @@ fn internal_device_error(error: ApiError) -> DeviceReply {
 
 async fn handle_device_message(state: &AppState, device_id: i64, text: &str) -> Option<DeviceReply> {
     match serde_json::from_str(text) {
-        Ok(DeviceMessage::Hr { bpm }) => {
+        Ok(DeviceMessage::Hr { bpm, rr }) => {
             // Sensors report 0 while searching for a pulse. That is normal, so just skip it.
             if !BPM_RANGE.contains(&bpm) {
                 return None;
             }
             let sample = Sample { ts: now_ms(), bpm };
-            store_samples(state, device_id, vec![sample]).await.err().map(internal_device_error)
+            store_samples(state, device_id, vec![sample], &rr).await.err().map(internal_device_error)
+        }
+        Ok(DeviceMessage::Status { battery, charging }) => {
+            state.hub.set_battery(device_id, Battery { percent: battery.min(100), charging });
+            None
         }
         Ok(DeviceMessage::History { mut samples }) => {
             if samples.len() > MAX_HISTORY_BATCH {
@@ -196,7 +203,7 @@ async fn handle_device_message(state: &AppState, device_id: i64, text: &str) -> 
             let now = now_ms();
             samples.retain(|sample| BPM_RANGE.contains(&sample.bpm) && (0..=now).contains(&sample.ts));
             samples.sort_by_key(|sample| sample.ts);
-            Some(match store_samples(state, device_id, samples).await {
+            Some(match store_samples(state, device_id, samples, &[]).await {
                 Ok(accepted) => DeviceReply::Ack { accepted },
                 Err(error) => internal_device_error(error),
             })
@@ -207,19 +214,19 @@ async fn handle_device_message(state: &AppState, device_id: i64, text: &str) -> 
         }
         Ok(DeviceMessage::Pair { .. } | DeviceMessage::Auth { .. }) | Err(_) => Some(DeviceReply::Error {
             code: ErrorCode::BadMessage,
-            message: "Expected an hr, history or idle message.".into(),
+            message: "Expected an hr, history, status or idle message.".into(),
         }),
     }
 }
 
 /// Persist sorted samples and put the most recent one on air. Returns how many are safe with us.
-async fn store_samples(state: &AppState, device_id: i64, samples: Vec<Sample>) -> ApiResult<usize> {
+async fn store_samples(state: &AppState, device_id: i64, samples: Vec<Sample>, beats: &[u16]) -> ApiResult<usize> {
     let count = samples.len();
     if state.settings().record_history {
         let copy = samples.clone();
         state.db.call(move |db| db::insert_samples(db, device_id, &copy)).await?;
     }
-    state.hub.publish(device_id, &samples);
+    state.hub.publish_with_beats(device_id, &samples, beats);
     Ok(count)
 }
 
@@ -347,6 +354,7 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
                 if last_heard.elapsed() > DEAD_AFTER || socket.send(Message::Ping(Default::default())).await.is_err() {
                     return;
                 }
+                outbox.push(ViewerEvent::Alive);
             }
             event = events.recv() => match event {
                 Ok(Event::Sample { device_id, current, active }) if viewer.watches(device_id, active) => {
@@ -375,7 +383,12 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
                     }
                     needs_refresh = true;
                 }
-                Err(RecvError::Lagged(_)) => needs_refresh = true,
+                Err(RecvError::Lagged(_)) => {
+                    if matches!(viewer, Viewer::Dashboard(_)) {
+                        outbox.extend([ViewerEvent::DevicesChanged, ViewerEvent::AutomationsChanged]);
+                    }
+                    needs_refresh = true;
+                }
                 Ok(Event::SessionEnded(ended)) => {
                     needs_refresh = matches!(viewer, Viewer::Dashboard(hash) if hash == ended);
                 }

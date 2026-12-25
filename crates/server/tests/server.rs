@@ -9,14 +9,14 @@ use axum::http::{HeaderMap, Request};
 use futures_util::{SinkExt, StreamExt};
 use hrm_server::automations::run_automations;
 use hrm_server::db::{self, Db};
-use hrm_server::{AppState, Options, router};
+use hrm_server::{AppState, Options, auth, router, run_watch};
 use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, connect_async_with_config};
 use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
@@ -41,6 +41,7 @@ impl Socket {
         loop {
             let message = tokio::time::timeout(Duration::from_secs(5), self.0.next()).await.expect("no answer");
             match message?.ok()? {
+                Message::Text(text) if text.contains(r#""type":"alive""#) => {}
                 Message::Text(text) => return Some(serde_json::from_str(&text).unwrap()),
                 Message::Close(_) => return None,
                 _ => {}
@@ -68,6 +69,7 @@ impl Server {
         let service = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
         tokio::spawn(run_automations(state.clone()));
+        tokio::spawn(run_watch(state.clone()));
         Self { address, state, client: Client::new(), cookie: None, _dir: dir }
     }
 
@@ -102,7 +104,8 @@ impl Server {
     }
 
     async fn connect(&self, path: &str) -> Socket {
-        Socket(connect_async(format!("ws://{}{path}", self.address)).await.unwrap().0)
+        // Without delay, or quick readings arrive glued together with the same time and count as one.
+        Socket(connect_async_with_config(format!("ws://{}{path}", self.address), None, true).await.unwrap().0)
     }
 
     async fn dashboard(&self, cookie: Option<&str>, origin: Option<String>) -> Result<Socket, StatusCode> {
@@ -907,4 +910,37 @@ async fn obs_switches_scenes_and_keeps_its_password_secret() {
     assert_eq!(soon(&mut requests).await, json!(["GetSceneItemId", { "sceneName": "Game", "sourceName": "Cam" }]));
     let hide = json!({ "sceneName": "Game", "sceneItemId": 7, "sceneItemEnabled": false });
     assert_eq!(soon(&mut requests).await, json!(["SetSceneItemEnabled", hide]));
+}
+
+#[tokio::test]
+async fn a_device_that_stays_connected_but_stops_measuring_shows_it() {
+    let server = Server::ready().await;
+    let (mut watch, ..) = server.pair().await;
+    let device = async || server.get("/api/devices").await[0].clone();
+    assert_eq!((&device().await["online"], &device().await["measuring"]), (&json!(true), &json!(false)));
+
+    let mut live = server.dashboard(server.cookie.as_deref(), Some(server.url(""))).await.unwrap();
+    watch.send(json!({ "type": "status", "battery": 73, "charging": true })).await;
+    live.next_of("devices_changed").await;
+    watch.send(json!({ "type": "hr", "bpm": 70, "rr": [850, 860] })).await;
+    assert_eq!(live.next_of("hr").await["battery"], 73);
+    let measuring = device().await;
+    assert_eq!((&measuring["measuring"], &measuring["battery"]), (&json!(true), &json!(73)));
+    assert_eq!(measuring["charging"], true);
+
+    watch.send(json!({ "type": "idle" })).await;
+    live.next_of("devices_changed").await;
+    assert_eq!((&device().await["online"], &device().await["measuring"]), (&json!(true), &json!(false)));
+}
+
+#[tokio::test]
+async fn a_server_can_prove_itself_to_its_own_devices() {
+    let server = Server::ready().await;
+    let (_, id, token) = server.pair().await;
+    let nonce = "0123456789abcdef0123456789abcdef";
+    let ask = async |id: i64, nonce: &str| server.get(&format!("/api/prove?device={id}&nonce={nonce}")).await;
+    let expected = auth::proof(&auth::hash_token(&token), nonce);
+    assert_eq!(ask(id, nonce).await["proof"], expected);
+    assert_ne!(ask(id + 1, nonce).await["proof"], expected);
+    assert!(ask(id, "short").await["proof"].is_null());
 }

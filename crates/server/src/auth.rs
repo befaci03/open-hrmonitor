@@ -45,6 +45,12 @@ pub fn hash_token(token: &str) -> TokenHash {
     Sha256::digest(token.as_bytes()).into()
 }
 
+/// Something only this server and the device can work out. See `api::prove`.
+pub fn proof(token_hash: &[u8], nonce: &str) -> String {
+    let digest = Sha256::new().chain_update(token_hash).chain_update(nonce.to_ascii_lowercase()).finalize();
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn argon2() -> Argon2<'static> {
     Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::default())
 }

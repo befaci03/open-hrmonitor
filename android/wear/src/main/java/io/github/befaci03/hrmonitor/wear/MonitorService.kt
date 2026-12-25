@@ -24,6 +24,9 @@ import android.util.Log
 import io.github.befaci03.hrmonitor.core.ConnectionState
 import io.github.befaci03.hrmonitor.core.CredentialStore
 import io.github.befaci03.hrmonitor.core.ServerConnection
+import io.github.befaci03.hrmonitor.core.batteryLevel
+import io.github.befaci03.hrmonitor.core.nearbyServers
+import io.github.befaci03.hrmonitor.core.networkChanges
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +36,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -78,7 +83,8 @@ class MonitorService : Service(), SensorEventListener {
             .apply { acquire() }
         if (settings.preferWifi) useWifi()
 
-        val server = ServerConnection(credentials)
+        val store = CredentialStore(this)
+        val server = ServerConnection(credentials, { nearbyServers(this) }, store::save)
         connection = server
         mutableState.value = MonitorState(running = true, connection = ConnectionState.CONNECTING)
         server.start(scope)
@@ -90,6 +96,14 @@ class MonitorService : Service(), SensorEventListener {
                     stopSelf()
                 }
             }
+        }
+
+        scope.launch { networkChanges(this@MonitorService).collect { if (wifi == null) server.onNetworkChanged() } }
+        scope.launch {
+            batteryLevel(this@MonitorService)
+                .combine(server.state) { battery, state -> battery.takeIf { state == ConnectionState.ONLINE } }
+                .distinctUntilChanged()
+                .collect { battery -> battery?.let { server.sendBattery(it.percent, it.charging) } }
         }
 
         // Android only reports a heart rate when it changes, and a calm heart can hold the same
@@ -150,7 +164,10 @@ class MonitorService : Service(), SensorEventListener {
         val now = SystemClock.elapsedRealtime()
         // Readings do not arrive on the dot, so a little early still counts.
         val due = now - lastSent >= settings.intervalSeconds * 1000L - 300
-        if (due && now - measuredAt < REPEAT_FOR_MS && connection?.sendHeartRate(bpm) == true) lastSent = now
+        if (!due || now - measuredAt >= REPEAT_FOR_MS) return
+        // Kept for later when there is no connection, so it counts either way.
+        connection?.sendHeartRate(bpm)
+        lastSent = now
     }
 
     private fun setOnWrist(onWrist: Boolean) {
@@ -167,10 +184,12 @@ class MonitorService : Service(), SensorEventListener {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(available: Network) {
                 network.bindProcessToNetwork(available)
+                connection?.onNetworkChanged()
             }
 
             override fun onLost(lost: Network) {
                 network.bindProcessToNetwork(null)
+                connection?.onNetworkChanged()
             }
         }
         network.requestNetwork(request, callback)

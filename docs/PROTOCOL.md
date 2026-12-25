@@ -4,7 +4,8 @@ Everything talks JSON over WebSocket. Messages are text frames with a `type`. Th
 [`crates/protocol`](../crates/protocol/src/lib.rs).
 
 The server listens on port 7373 and announces itself over mDNS as `_hrmonitor._tcp.local.`. It pings
-every 20 seconds and hangs up after 60 seconds of silence. Messages can be up to 128 KiB.
+every 15 seconds and hangs up after 40 seconds of silence. For clients that cannot see pings, such as browsers,
+it also sends `{"type":"alive"}`. If you hear nothing for 40 seconds, the line is dead: connect again. Messages can be up to 128 KiB.
 
 ## Devices: `/ws/device`
 
@@ -35,6 +36,8 @@ After either one, on the same connection, send:
 | Message | |
 | --- | --- |
 | `{"type":"hr","bpm":72}` | A live reading, from 25 to 250. The server adds the time. Repeat it even if it did not change. |
+| `{"type":"hr","bpm":72,"rr":[830,841]}` | The same with the milliseconds between the latest beats, if your sensor knows them. Each one only once. The server works out the variability. |
+| `{"type":"status","battery":80,"charging":false}` | Charge in percent. Send it after connecting and when it changes. |
 | `{"type":"history","samples":[{"ts":1766600000000,"bpm":72}]}` | Up to 1000 past readings, with Unix time in milliseconds. Sending them twice is safe. Answered with `{"type":"ack","accepted":1}`. |
 | `{"type":"idle"}` | You stopped measuring, or the watch was taken off. |
 
@@ -48,6 +51,15 @@ Errors look like `{"type":"error","code":"unauthorized","message":"…"}`:
 | `bad_code` | The pairing code is wrong, expired or used |
 | `bad_message` | The server did not understand |
 | `internal` | Try again later |
+
+### Finding a server that moved
+
+Routers hand out new addresses. A device can look for `_hrmonitor._tcp.local.` and ask what it finds to prove
+that it is the server it was paired with, before sending its token there:
+
+`GET /api/prove?device=1&nonce=<32 random hexadecimal digits>` answers `{"proof":"…"}`. It has to be
+`hex(sha256(sha256(token) + nonce))`, with the inner hash as bytes and the nonce as text. If it is not, that
+server is a stranger.
 
 ### A device in 30 lines
 
@@ -97,8 +109,9 @@ Start with the token, which is the last part of the widget link:
 | --- | --- |
 | `config` | How the widget looks. Sent first and after each edit. |
 | `recent` | Readings of the last minutes as `points`, each with `age_ms` and `bpm` |
-| `hr` | `bpm`, `zone` (1 to 5), `alert` (`low`, `high` or null), `age_ms`, `device_id`, and `min`, `avg` and `max` of the session |
+| `hr` | `bpm`, `zone` (1 to 5), `alert` (`low`, `high` or null), `age_ms`, `device_id`, `min`, `avg` and `max` of the session, `hrv` in milliseconds or null, and `battery` in percent or null |
 | `idle` | Nobody is measuring |
+| `alive` | Nothing new, but the line works |
 | `event` | Another app triggered the event `name` |
 | `error` | As above |
 

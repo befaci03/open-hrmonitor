@@ -375,7 +375,13 @@ mod tests {
                 watcher.tick(rule, &Zones::default(), now)
             } else {
                 max = max.max(bpm);
-                watcher.reading(rule, &Zones::default(), now, 1, Current { ts: now, bpm, min: 60, avg: 80, max })
+                watcher.reading(
+                    rule,
+                    &Zones::default(),
+                    now,
+                    1,
+                    Current { ts: now, bpm, min: 60, avg: 80, max, ..Default::default() },
+                )
             };
             log.extend(moment.map(|moment| (second, moment)));
         }
@@ -453,7 +459,7 @@ mod tests {
     #[test]
     fn another_device_is_neither_a_jump_nor_a_record() {
         let zones = Zones::default();
-        let at = |now, bpm| Current { ts: now, bpm, min: bpm, avg: bpm, max: bpm };
+        let at = |now, bpm| Current { ts: now, bpm, min: bpm, avg: bpm, max: bpm, ..Default::default() };
         for trigger in [Trigger::Rise { by: 20, within_s: 60 }, Trigger::Record] {
             let rule = rule(trigger);
             let mut watcher = Watcher::default();
@@ -467,14 +473,14 @@ mod tests {
     #[test]
     fn readings_from_the_past_are_ignored() {
         let rule = rule(Trigger::Above { bpm: 100 });
-        let old = Current { ts: 0, bpm: 180, min: 180, avg: 180, max: 180 };
+        let old = Current { ts: 0, bpm: 180, min: 180, avg: 180, max: 180, ..Default::default() };
         assert_eq!(Watcher::default().reading(&rule, &Zones::default(), 600_000, 1, old), None);
     }
 
     #[test]
     fn setting_up_the_start_while_measuring_waits_for_the_next_one() {
         let rule = rule(Trigger::Measuring);
-        let current = Current { ts: 1000, bpm: 80, min: 80, avg: 80, max: 80 };
+        let current = Current { ts: 1000, bpm: 80, min: 80, avg: 80, max: 80, ..Default::default() };
         let mut watcher = Watcher::joining(&rule, 1000, Some((1, current)));
         assert_eq!(watcher.tick(&rule, &Zones::default(), 2000), None);
         assert_eq!(watcher.idle(&rule, 3000), Some(Afterwards));

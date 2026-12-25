@@ -29,7 +29,7 @@ const WEB_TIMEOUT: Duration = Duration::from_secs(10);
 /// Runs that may wait while an earlier one is still busy, for example with a slow website.
 const MAX_WAITING: usize = 4;
 /// Stands in when somebody tries an automation without measuring.
-const SAMPLE: Current = Current { ts: 0, bpm: 128, min: 87, avg: 114, max: 151 };
+const SAMPLE: Current = Current { ts: 0, bpm: 128, min: 87, avg: 114, max: 151, hrv: Some(42), battery: Some(80) };
 
 /// How it went the last time.
 #[derive(Clone, Debug, Serialize)]

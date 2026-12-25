@@ -125,6 +125,7 @@ pub fn router(state: AppState) -> Router {
         .route("/network", get(api::network))
         .route("/settings", get(api::get_settings).put(api::put_settings))
         .route("/pairing", post(api::start_pairing).delete(api::cancel_pairing))
+        .route("/prove", get(api::prove))
         .route("/devices", get(api::list_devices))
         .route("/devices/{id}", put(api::rename_device).delete(api::delete_device))
         .route("/widgets", get(api::list_widgets).post(api::create_widget))
@@ -162,6 +163,16 @@ pub fn router(state: AppState) -> Router {
         .layer(from_fn_with_state(state.clone(), auth::refuse_plain_internet))
         .layer(axum::middleware::map_response(assets::security_headers))
         .with_state(state)
+}
+
+/// Notice when a device stops sending, so nobody has to wait for a reading that never comes.
+pub async fn run_watch(state: AppState) {
+    let mut every = tokio::time::interval(Duration::from_secs(1));
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        every.tick().await;
+        state.hub.look_after_quiet_devices(now_ms());
+    }
 }
 
 /// Drop readings past the retention period and dead sessions, once an hour.

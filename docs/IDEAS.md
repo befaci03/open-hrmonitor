@@ -32,8 +32,6 @@ Not promises, just what could come next. Pick one, or open an issue with your ow
 
 - **Chest straps without a phone**, through the Bluetooth of the computer.
 - **Tile and complication** for Wear OS, to start and see it from the watch face.
-- **Battery level** of the watch on the dashboard, with a warning before it dies on stream.
-- **Heart rate variability** from chest straps that send the time between beats.
 
 ## For the dashboard
 
