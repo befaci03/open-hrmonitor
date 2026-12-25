@@ -7,11 +7,13 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Request};
 use futures_util::{SinkExt, StreamExt};
+use hrm_server::automations::run_automations;
 use hrm_server::db::{self, Db};
 use hrm_server::{AppState, Options, router};
 use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::{Value, json};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
@@ -65,6 +67,7 @@ impl Server {
         let address = listener.local_addr().unwrap();
         let service = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+        tokio::spawn(run_automations(state.clone()));
         Self { address, state, client: Client::new(), cookie: None, _dir: dir }
     }
 
@@ -175,6 +178,10 @@ async fn private_endpoints_refuse_strangers() {
         (Method::POST, "/api/logout"),
         (Method::POST, "/api/sessions/end-others"),
         (Method::GET, "/api/network"),
+        (Method::GET, "/api/automations"),
+        (Method::DELETE, "/api/automations/1"),
+        (Method::GET, "/api/obs"),
+        (Method::GET, "/api/obs/scenes"),
     ];
     let cookie = server.cookie.take();
     for (method, path) in endpoints.clone() {
@@ -684,4 +691,220 @@ fn a_database_in_an_open_folder_is_still_private() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
     let _db = Db::open(&path).unwrap();
     assert!(modes().iter().all(|mode| *mode == 0o600), "an older database is fixed as well");
+}
+
+// Automations
+
+/// A website that reports what it is asked for, as "METHOD /path type body".
+async fn website() -> (String, mpsc::UnboundedReceiver<String>) {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let app = axum::Router::new().fallback(async move |request: Request<Body>| {
+        let (parts, body) = request.into_parts();
+        let body = axum::body::to_bytes(body, 10_000).await.unwrap();
+        let kind = parts.headers.get("content-type").map_or("-", |kind| kind.to_str().unwrap());
+        sender.send(format!("{} {} {kind} {}", parts.method, parts.uri, String::from_utf8_lossy(&body))).unwrap();
+        if parts.uri.path() == "/broken" { StatusCode::INTERNAL_SERVER_ERROR } else { StatusCode::OK }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (address, receiver)
+}
+
+async fn soon<T>(receiver: &mut mpsc::UnboundedReceiver<T>) -> T {
+    tokio::time::timeout(Duration::from_secs(5), receiver.recv()).await.expect("nothing happened").unwrap()
+}
+
+fn above_100(then: Value, afterwards: Value) -> Value {
+    let rule = json!({ "trigger": { "type": "above", "bpm": 100 }, "then": then, "afterwards": afterwards });
+    json!({ "name": "Test", "enabled": true, "device_id": null, "rule": rule })
+}
+
+impl Server {
+    async fn automate(&self, automation: &Value) -> String {
+        let response = self.call(Method::POST, "/api/automations", automation.clone()).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let created: Value = response.json().await.unwrap();
+        // Runs only once the watcher took it in.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        format!("/api/automations/{}", created["id"])
+    }
+}
+
+#[tokio::test]
+async fn a_fast_heart_calls_a_website_and_a_calm_one_calls_again() {
+    let server = Server::ready().await;
+    let (site, mut visits) = website().await;
+    let then = json!([{ "type": "web", "method": "post", "url": format!("{site}/on?bpm={{bpm}}"),
+        "body": "{\"content\": \"{zone_name}: {bpm} of {max}\"}" }]);
+    let afterwards = json!([{ "type": "web", "url": format!("{site}/off") }]);
+    let path = server.automate(&above_100(then, afterwards)).await;
+
+    let (mut watch, ..) = server.pair().await;
+    for bpm in [90, 120, 130, 99, 90] {
+        watch.send(json!({ "type": "hr", "bpm": bpm })).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let body = r#"{"content": "Light: 120 of 120"}"#;
+    // 120 of 190 is 63 percent, the second zone.
+    assert_eq!(soon(&mut visits).await, format!("POST /on?bpm=120 application/json {body}"));
+    assert_eq!(soon(&mut visits).await, "GET /off - ");
+
+    // Switching it off, changing it or deleting it while it is on puts things back in order.
+    let status = async || server.get("/api/automations").await[0].clone();
+    for change in ["disable", "delete"] {
+        watch.send(json!({ "type": "hr", "bpm": 150 })).await;
+        assert!(soon(&mut visits).await.starts_with("POST /on"));
+        assert_eq!(status().await["active"], true);
+        if change == "disable" {
+            let mut off = status().await;
+            off["enabled"] = false.into();
+            assert_eq!(server.call(Method::PUT, &path, off.clone()).await.status(), StatusCode::NO_CONTENT);
+            assert_eq!(soon(&mut visits).await, "GET /off - ");
+            assert_eq!(status().await["active"], false);
+            watch.send(json!({ "type": "hr", "bpm": 80 })).await;
+            off["enabled"] = true.into();
+            server.call(Method::PUT, &path, off).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        } else {
+            assert_eq!(server.call(Method::DELETE, &path, Value::Null).await.status(), StatusCode::NO_CONTENT);
+            assert_eq!(soon(&mut visits).await, "GET /off - ");
+        }
+    }
+    watch.send(json!({ "type": "hr", "bpm": 180 })).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(visits.try_recv().is_err(), "a deleted automation still ran");
+}
+
+#[tokio::test]
+async fn an_automation_plays_a_widget_and_tells_the_dashboard_what_failed() {
+    let server = Server::ready().await;
+    let (site, _visits) = website().await;
+    let widget = server.create_widget(json!({ "name": "Stream" })).await;
+    let mut viewer = server.open_widget(&widget).await;
+    let secret = format!("{site}/broken?secret=hunter2");
+    let then = json!([
+        { "type": "web", "url": secret },
+        { "type": "widget", "widget_id": widget["id"], "event": "panic" },
+    ]);
+    server.automate(&above_100(then.clone(), json!([]))).await;
+    let mut dashboard =
+        server.dashboard(server.cookie.as_deref(), Some(format!("http://{}", server.address))).await.unwrap();
+
+    let (mut watch, ..) = server.pair().await;
+    watch.send(json!({ "type": "hr", "bpm": 120 })).await;
+    assert_eq!(viewer.next_of("event").await["name"], "panic", "one failure must not stop the rest");
+    let last_run = loop {
+        dashboard.next_of("automations_changed").await;
+        let last_run = server.get("/api/automations").await[0]["last_run"].clone();
+        if !last_run.is_null() {
+            break last_run;
+        }
+    };
+    assert_eq!(last_run["error"], "127.0.0.1 answered with an error (500).");
+
+    let tried = server.call(Method::POST, "/api/automations/try", json!({ "actions": then })).await;
+    let results: Value = tried.json().await.unwrap();
+    assert!(results[0].is_string() && !results.to_string().contains("hunter2") && results[1].is_null(), "{results}");
+    assert_eq!(viewer.next_of("event").await["name"], "panic");
+}
+
+#[tokio::test]
+async fn bad_automations_are_refused() {
+    let server = Server::ready().await;
+    let web = |url: &str| json!([{ "type": "web", "url": url }]);
+    let mut missing_device = above_100(web("http://example.com"), json!([]));
+    missing_device["device_id"] = 99.into();
+    let cases = [
+        (above_100(json!([]), json!([])), StatusCode::BAD_REQUEST),
+        (above_100(web("file:///etc/passwd"), json!([])), StatusCode::BAD_REQUEST),
+        (above_100(json!([{ "type": "shell", "command": "rm" }]), json!([])), StatusCode::UNPROCESSABLE_ENTITY),
+        (missing_device, StatusCode::NOT_FOUND),
+    ];
+    for (automation, expected) in cases {
+        assert_eq!(server.call(Method::POST, "/api/automations", automation).await.status(), expected);
+    }
+}
+
+/// Plays the part of OBS, with the password "secret". Reports every request.
+async fn fake_obs() -> (String, mpsc::UnboundedReceiver<Value>) {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+
+    let hash = |text: String| base64::prelude::BASE64_STANDARD.encode(Sha256::digest(text));
+    let expected = hash(format!("{}CHALLENGE", hash("secretSALT".into())));
+    let (sender, receiver) = mpsc::unbounded_channel();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let hello = json!({ "op": 0, "d": { "obsWebSocketVersion": "5.6.0", "rpcVersion": 1,
+                "authentication": { "challenge": "CHALLENGE", "salt": "SALT" } } });
+            socket.send(Message::text(hello.to_string())).await.unwrap();
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                let message: Value = serde_json::from_str(&text).unwrap();
+                let data = &message["d"];
+                if message["op"] == 1 {
+                    if data["authentication"] != expected.as_str() {
+                        let frame = CloseFrame { code: 4009.into(), reason: "Authentication failed.".into() };
+                        let _ = socket.close(Some(frame)).await;
+                        break;
+                    }
+                    let identified = json!({ "op": 2, "d": { "negotiatedRpcVersion": 1 } });
+                    socket.send(Message::text(identified.to_string())).await.unwrap();
+                    continue;
+                }
+                sender.send(json!([data["requestType"], data["requestData"]])).unwrap();
+                let (known, answer) = match data["requestType"].as_str().unwrap() {
+                    "GetSceneList" => (true, json!({ "scenes": [{ "sceneName": "Game" }, { "sceneName": "Chat" }] })),
+                    "GetSceneItemList" => (true, json!({ "sceneItems": [{ "sourceName": "Cam", "sceneItemId": 7 }] })),
+                    "GetSceneItemId" => (true, json!({ "sceneItemId": 7 })),
+                    _ => (data["requestData"]["sceneName"] == "Game", Value::Null),
+                };
+                let status = json!({ "result": known, "code": if known { 100 } else { 600 }, "comment": "No source." });
+                let response = json!({ "op": 7, "d": { "requestType": data["requestType"],
+                    "requestId": data["requestId"], "requestStatus": status, "responseData": answer } });
+                socket.send(Message::text(response.to_string())).await.unwrap();
+            }
+        }
+    });
+    (address, receiver)
+}
+
+#[tokio::test]
+async fn obs_switches_scenes_and_keeps_its_password_secret() {
+    let server = Server::ready().await;
+    let (address, mut requests) = fake_obs().await;
+    let scenes = async || {
+        let response = server.call(Method::GET, "/api/obs/scenes", Value::Null).await;
+        (response.status(), response.json::<Value>().await.unwrap())
+    };
+    let save = async |body: Value| server.call(Method::PUT, "/api/obs", body).await.status();
+
+    assert_eq!(save(json!({ "address": "http://evil/x" })).await, StatusCode::BAD_REQUEST);
+    assert_eq!(save(json!({ "address": address })).await, StatusCode::NO_CONTENT);
+    assert!(scenes().await.1["error"].as_str().unwrap().contains("asks for a password"));
+    save(json!({ "address": address, "password": "wrong" })).await;
+    assert_eq!(scenes().await, (StatusCode::BAD_GATEWAY, json!({ "error": "OBS refused the password." })));
+    save(json!({ "address": address, "password": "secret" })).await;
+    // Saving again without a password keeps it, and it never comes back out.
+    save(json!({ "address": address })).await;
+    assert_eq!(server.get("/api/obs").await, json!({ "address": address, "has_password": true }));
+    let (status, list) = scenes().await;
+    assert_eq!((status, &list[0]), (StatusCode::OK, &json!({ "name": "Chat", "sources": ["Cam"] })));
+    while requests.try_recv().is_ok() {}
+
+    let actions = json!([
+        { "type": "obs_scene", "scene": "Game" },
+        { "type": "obs_source", "scene": "Game", "source": "Cam", "show": false },
+        { "type": "obs_scene", "scene": "Missing" },
+    ]);
+    let tried = server.call(Method::POST, "/api/automations/try", json!({ "actions": actions })).await;
+    assert_eq!(tried.json::<Value>().await.unwrap(), json!([null, null, "OBS refused: No source."]));
+    assert_eq!(soon(&mut requests).await, json!(["SetCurrentProgramScene", { "sceneName": "Game" }]));
+    assert_eq!(soon(&mut requests).await, json!(["GetSceneItemId", { "sceneName": "Game", "sourceName": "Cam" }]));
+    let hide = json!({ "sceneName": "Game", "sceneItemId": 7, "sceneItemEnabled": false });
+    assert_eq!(soon(&mut requests).await, json!(["SetSceneItemEnabled", hide]));
 }

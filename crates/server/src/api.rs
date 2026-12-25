@@ -292,7 +292,7 @@ impl WidgetRequest {
 }
 
 /// A foreign key failure here means the chosen device was removed in the meantime.
-fn explain_missing_device(result: rusqlite::Result<usize>) -> rusqlite::Result<Option<usize>> {
+pub fn explain_missing_device(result: rusqlite::Result<usize>) -> rusqlite::Result<Option<usize>> {
     match result {
         Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) => Ok(None),
         other => other.map(Some),

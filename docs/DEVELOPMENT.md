@@ -10,6 +10,8 @@ device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, wid
 
 - **`crates/protocol`** has every message and the widget format. The server and the plugin share it.
 - **`hub.rs`** knows who is measuring, picks the active device and tells every viewer.
+- **Automations**: `rules.rs` decides when, without any side effects, so it is easy to test.
+  `automations.rs` listens to the hub and does things, `obs.rs` talks to OBS.
 - **A widget is a layout**: a canvas with elements. Default styles are turned into one on the server
   (`Preset::layout`), so the two renderers only ever draw layouts: `web/assets/widget-view.js` in browsers
   and `plugins/opendeck/src/render.rs` on keys.

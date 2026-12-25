@@ -1,5 +1,8 @@
 # Connect other apps
 
+This page is about other apps that want something from Open HR Monitor. For the other way around, such as
+switching OBS scenes when your heart races, see [AUTOMATIONS.md](AUTOMATIONS.md).
+
 Every widget has two links, both on its page in the dashboard:
 
 | | Can | Cannot |

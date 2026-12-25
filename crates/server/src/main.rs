@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use hrm_protocol::MDNS_SERVICE;
+use hrm_server::automations::run_automations;
 use hrm_server::db::{self, Db};
 use hrm_server::{AppState, Options, network, router, run_housekeeping};
 use mdns_sd::{ServiceDaemon, ServiceInfo};
@@ -133,6 +134,7 @@ async fn main() -> anyhow::Result<()> {
     };
 
     tokio::spawn(run_housekeeping(state.clone()));
+    tokio::spawn(run_automations(state.clone()));
     let service = router(state).into_make_service_with_connect_info::<SocketAddr>();
     tokio::select! {
         result = axum::serve(listener, service) => result?,

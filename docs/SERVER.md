@@ -88,8 +88,9 @@ folder that opens.
 hrmonitor backup copy.db
 ```
 
-This is safe while the server runs. The file holds everything: account, devices, widgets, pictures and
-readings. Keep it private, because it is not encrypted. Existing files are never overwritten.
+This is safe while the server runs. The file holds everything: account, devices, widgets, pictures,
+readings, and automations with their links and your OBS password. Keep it private, because it is not
+encrypted. Existing files are never overwritten.
 
 To go back, **stop the server** and run:
 

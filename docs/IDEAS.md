@@ -6,7 +6,6 @@ Not promises, just what could come next. Pick one, or open an issue with your ow
 
 | Idea | Why | Effort |
 | --- | --- | --- |
-| **Rules**: "above 150 BPM for 10 seconds, open this link" | Other apps can trigger widgets, but your heart cannot trigger other apps yet. This would switch OBS scenes, change lights or make a bot tease you. | Medium |
 | **Sound in widgets**: a heartbeat that speeds up with yours, or a sound when an alert or event starts | Great for horror games, and viewers hear it too | Small |
 | **Ready-made downloads** for each version | Nobody should need a compiler to see their heart rate | Medium |
 

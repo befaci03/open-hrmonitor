@@ -358,6 +358,9 @@ async fn viewer_session(state: AppState, mut socket: WebSocket, viewer: Viewer) 
                 Ok(Event::DevicesChanged) if matches!(viewer, Viewer::Dashboard(_)) => {
                     outbox.push(ViewerEvent::DevicesChanged);
                 }
+                Ok(Event::AutomationsChanged) if matches!(viewer, Viewer::Dashboard(_)) => {
+                    outbox.push(ViewerEvent::AutomationsChanged);
+                }
                 Ok(Event::WidgetChanged(id)) => {
                     needs_refresh = matches!(&viewer, Viewer::Widget { widget, .. } if widget.id == id);
                 }

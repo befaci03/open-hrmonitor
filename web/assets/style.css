@@ -734,6 +734,56 @@ input[type="color"] {
   white-space: nowrap;
 }
 
+/* Automations */
+
+.automations {
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
+
+.automation-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.automation-head :is(h2, h3) {
+  margin: 0;
+}
+
+.automation-head h3 {
+  font-size: 16px;
+}
+
+.automation h2 a {
+  text-decoration: none;
+}
+
+.automation.is-off > p {
+  opacity: 0.6;
+}
+
+.automation-editor,
+.obs {
+  max-width: 760px;
+}
+
+.obs {
+  margin-top: 32px;
+}
+
+.automation-editor .code {
+  min-height: 90px;
+}
+
+.automation-editor [hidden] {
+  display: none;
+}
+
+.automation-editor details > .field-group {
+  margin-top: 16px;
+}
+
 /* Widgets */
 
 .widget-card h2 a {
@@ -1218,8 +1268,17 @@ summary {
     padding-inline: 0;
   }
 
+  /* Five pages do not fit next to each other on every phone. */
+  .nav {
+    max-width: 100%;
+    margin-inline: -10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
   .nav a {
-    padding: 8px 10px;
+    padding: 8px 9px;
+    font-size: 15px;
   }
 
   .live-now {

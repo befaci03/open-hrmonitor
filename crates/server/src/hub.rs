@@ -48,6 +48,10 @@ pub enum Event {
         widget_id: i64,
         name: Arc<str>,
     },
+    /// Somebody created, changed or removed an automation.
+    AutomationsEdited,
+    /// An automation started, ended or finished a run.
+    AutomationsChanged,
     /// Every viewer should reload what it knows about settings and widgets.
     SettingsChanged,
     SessionEnded(TokenHash),

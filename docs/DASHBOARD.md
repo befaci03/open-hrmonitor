@@ -23,6 +23,10 @@ share a stream.
 
 See [WIDGETS.md](WIDGETS.md).
 
+## Automations
+
+See [AUTOMATIONS.md](AUTOMATIONS.md).
+
 ## Settings
 
 ### Effort zones

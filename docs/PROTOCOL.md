@@ -102,8 +102,8 @@ Start with the token, which is the last part of the widget link:
 | `event` | Another app triggered the event `name` |
 | `error` | As above |
 
-The dashboard uses `/ws/live`, which has the same messages plus `devices_changed` and
-`settings_changed`. It needs a signed-in session from the same origin.
+The dashboard uses `/ws/live`, which has the same messages plus `devices_changed`,
+`settings_changed` and `automations_changed`. It needs a signed-in session from the same origin.
 
 ## Plain HTTP
 

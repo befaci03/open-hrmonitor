@@ -31,6 +31,7 @@ after Samsung Health synced it. That is enough for a history, but not for a live
 | --- | --- |
 | **Install on** | [Galaxy Watch and Wear OS](android/wear/README.md), [Android phone](android/mobile/README.md), [older Galaxy watches](tizen/README.md), [OpenDeck](plugins/opendeck/README.md) |
 | **Design** | [Widgets, with recipes to copy](docs/WIDGETS.md) |
+| **Automate** | [When your heart races, switch the scene, the lights or anything else](docs/AUTOMATIONS.md) |
 | **Connect** | [Streamer.bot, Home Assistant and scripts](docs/INTEGRATIONS.md) |
 | **Run** | [Server, autostart, backups, remote access](docs/SERVER.md) and [the dashboard](docs/DASHBOARD.md) |
 | **Fix** | [If something does not work](docs/TROUBLESHOOTING.md) |

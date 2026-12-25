@@ -22,11 +22,13 @@ axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 clap.workspace = true
 directories = "6"
+futures-util.workspace = true
 getrandom = "0.3"
 if-addrs = "0.13"
 jxl-oxide = { version = "0.12.6", default-features = false }
 mdns-sd = "0.13"
 png = "0.18"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 rust-embed = "8"
 serde.workspace = true
@@ -34,12 +36,11 @@ serde_json.workspace = true
 sha2 = "0.10"
 tokio.workspace = true
 tokio-stream = "0.1"
+tokio-tungstenite.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
-futures-util.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
-tokio-tungstenite.workspace = true

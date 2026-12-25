@@ -148,6 +148,8 @@ pub enum ViewerEvent {
     DevicesChanged,
     /// The settings changed. Only sent on `/ws/live`.
     SettingsChanged,
+    /// Automations were edited, or one of them did something. Only sent on `/ws/live`.
+    AutomationsChanged,
     Error {
         code: ErrorCode,
         message: String,

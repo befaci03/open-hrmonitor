@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ApiResult;
 use crate::hub::Tuning;
+use crate::obs::Obs;
+use crate::rules::Rule;
 
 /// Goes up with every change to the tables. Older servers refuse newer databases.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -61,7 +63,19 @@ CREATE TABLE IF NOT EXISTS pictures (
     still      BLOB,
     created_at INTEGER NOT NULL
 ) STRICT;
-PRAGMA user_version = 2;
+CREATE TABLE IF NOT EXISTS automations (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    name      TEXT NOT NULL,
+    enabled   INTEGER NOT NULL,
+    device_id INTEGER REFERENCES devices (id) ON DELETE SET NULL,
+    rule      TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS obs (
+    id       INTEGER PRIMARY KEY CHECK (id = 1),
+    address  TEXT NOT NULL,
+    password TEXT NOT NULL
+) STRICT;
+PRAGMA user_version = 3;
 ";
 
 #[derive(Clone)]
@@ -473,6 +487,43 @@ pub fn widget_by_id(db: &Connection, id: i64) -> rusqlite::Result<Option<Widget>
 pub fn widget_by_token(db: &Connection, token: &str) -> rusqlite::Result<Option<Widget>> {
     db.query_row(&format!("SELECT {} FROM widgets WHERE token = ?1", Widget::COLUMNS), [token], Widget::from_row)
         .optional()
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Automation {
+    pub id: i64,
+    pub name: String,
+    pub enabled: bool,
+    /// Follow this device. `None` stands for whichever is measuring.
+    pub device_id: Option<i64>,
+    pub rule: Rule,
+}
+
+/// All automations. One that cannot be read is skipped: there is no harmless default for "do something".
+pub fn automations(db: &Connection) -> rusqlite::Result<Vec<Automation>> {
+    let mut statement = db.prepare_cached("SELECT id, name, enabled, device_id, rule FROM automations ORDER BY id")?;
+    let rows = statement.query_map([], |row| {
+        let (id, rule): (i64, String) = (row.get(0)?, row.get(4)?);
+        let rule = serde_json::from_str(&rule)
+            .inspect_err(|error| tracing::error!("automation {id} cannot be read and does not run: {error}"));
+        let (name, enabled, device_id) = (row.get(1)?, row.get(2)?, row.get(3)?);
+        Ok(rule.ok().map(|rule| Automation { id, name, enabled, device_id, rule }))
+    })?;
+    rows.filter_map(Result::transpose).collect()
+}
+
+pub fn obs(db: &Connection) -> rusqlite::Result<Obs> {
+    let read = |row: &Row| Ok(Obs { address: row.get(0)?, password: row.get(1)? });
+    Ok(db.query_row("SELECT address, password FROM obs", [], read).optional()?.unwrap_or_default())
+}
+
+/// Without a password, the current one stays.
+pub fn save_obs(db: &Connection, address: &str, password: Option<&str>) -> rusqlite::Result<usize> {
+    db.execute(
+        "INSERT INTO obs (id, address, password) VALUES (1, ?1, coalesce(?2, ''))
+         ON CONFLICT (id) DO UPDATE SET address = ?1, password = coalesce(?2, password)",
+        params![address, password],
+    )
 }
 
 /// Summarise a time range into at most `buckets` points.

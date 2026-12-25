@@ -1,4 +1,5 @@
 import { api, whenSignedOut } from "./api.js";
+import { automationsPage } from "./automations.js";
 import { h, toast } from "./dom.js";
 import { devicesPage } from "./devices.js";
 import { livePage } from "./live.js";
@@ -12,12 +13,13 @@ const app = document.getElementById("app");
 const PAGES = {
   live: ["Live", livePage],
   widgets: ["Widgets", widgetsPage],
+  automations: ["Automations", automationsPage],
   devices: ["Devices", devicesPage],
   settings: ["Settings", settingsPage],
 };
 
 /**
- * What every page can use. Events are "recent", "hr", "idle", "devices", "settings" and
+ * What every page can use. Events are "recent", "hr", "idle", "devices", "settings", "automations" and
  * "connection". The latest state is kept, so that pages can draw themselves right away.
  */
 const context = Object.assign(new EventTarget(), {
@@ -97,6 +99,9 @@ function onMessage(message) {
       break;
     case "devices_changed":
       loadDevices().catch(() => {});
+      break;
+    case "automations_changed":
+      context.emit("automations");
       break;
     case "settings_changed":
       loadSettings().catch(() => {});

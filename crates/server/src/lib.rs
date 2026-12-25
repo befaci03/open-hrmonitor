@@ -1,11 +1,14 @@
 pub mod api;
 pub mod assets;
 pub mod auth;
+pub mod automations;
 pub mod db;
 pub mod error;
 pub mod hub;
 pub mod network;
+pub mod obs;
 pub mod pictures;
+pub mod rules;
 pub mod ws;
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -53,6 +56,7 @@ pub struct Shared {
     pub pairing: auth::Pairing,
     pub logins: auth::LoginLimiter,
     pub triggers: api::TriggerLimiter,
+    pub outbox: automations::Outbox,
     /// Printed to the console on first run. Whoever can read it may create the account.
     pub setup_token: Mutex<Option<String>>,
     pub options: Options,
@@ -81,6 +85,7 @@ impl AppState {
             pairing: auth::Pairing::default(),
             logins: auth::LoginLimiter::default(),
             triggers: api::TriggerLimiter::default(),
+            outbox: automations::Outbox::new()?,
             setup_token: Mutex::new((!has_owner).then(auth::random_token)),
             options,
         })))
@@ -126,6 +131,11 @@ pub fn router(state: AppState) -> Router {
         .route("/widgets/preview", post(api::preview_widget))
         .route("/widgets/{id}", put(api::update_widget).delete(api::delete_widget))
         .route("/widgets/{id}/rotate", post(api::rotate_widget))
+        .route("/automations", get(automations::list).post(automations::create))
+        .route("/automations/try", post(automations::try_out))
+        .route("/automations/{id}", put(automations::update).delete(automations::delete))
+        .route("/obs", get(automations::get_obs).put(automations::put_obs))
+        .route("/obs/scenes", get(automations::obs_scenes))
         .route("/pictures", post(pictures::upload).layer(DefaultBodyLimit::max(pictures::MAX_UPLOAD)))
         .route("/pictures/{id}/still", put(pictures::upload_still))
         .route("/history", get(api::history).delete(api::clear_history))
