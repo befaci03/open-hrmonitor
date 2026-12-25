@@ -5,10 +5,12 @@
 
 # Open HR Monitor
 
+> [!INFO]
+> This is still in development but can still be used, has already been tested and it just works fine, every feature does** (from commit [])
+
 [![CI](https://github.com/befaci03/open-hrmonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/befaci03/open-hrmonitor/actions/workflows/ci.yml)
 
-Your heart rate, live, on your stream, your Stream Deck and your own dashboard. No subscription, no
-cloud: everything runs on your computer.
+Your heart rate, live, on your stream, your Stream Deck and your own dashboard. No subscription, no cloud: everything runs on your computer.
 
 Made with Claude since Pulsoid is paid and that I want it as soon as possible... ugh
 
@@ -50,19 +52,16 @@ after Samsung Health synced it. That is enough for a history, but not for a live
 
 1. **Build** (see [below](#build)), then start the server:
 
-   ```sh
-   build/dist/hrmonitor
-   ```
+```sh
+build/dist/hrmonitor
+```
 
 2. **Create your account** with the setup link that the server prints on its first start.
 3. **Install the app on your watch: [step-by-step guide](android/wear/README.md).**
 4. On the dashboard, open **Devices**, choose **Pair a device** and type the code on the watch.
 5. Open **Widgets**, create one and paste its link into a Browser source in OBS or Streamlabs.
 
-**Rather be guided?** Open this repository in Claude Code, Codex, Gemini CLI, GitHub Copilot, OpenCode or
-another coding agent and say "help me set this up". It brings a
-[skill](.agents/skills/setup-hrmonitor/SKILL.md) that asks what you have, runs the commands and walks you
-through the rest.
+**Rather be guided?** Open this repository in Claude Code, Codex, Gemini CLI, GitHub Copilot, OpenCode or another coding agent and say "help me set this up". It brings a [skill](.agents/skills/setup-hrmonitor/SKILL.md) that asks what you have, runs the commands and walks you through the rest.
 
 No watch at hand? Let a simulated one do the sweating:
 
@@ -96,8 +95,7 @@ leaks, **Create new links** makes the old ones useless.
 ![Automations on the dashboard, each with a small chart of when it runs](docs/images/automations.png)
 
 When your heart races, switch the OBS scene, play an animation, dim the lights or let your bot tease you.
-React to limits, ranges, effort zones, sudden jumps, new highs and more. See
-[docs/AUTOMATIONS.md](docs/AUTOMATIONS.md).
+React to limits, ranges, effort zones, sudden jumps, new highs and more. See [docs/AUTOMATIONS.md](docs/AUTOMATIONS.md).
 
 ## OpenDeck plugin
 
@@ -138,8 +136,7 @@ reload. Single parts can be switched off with `-DHRM_BUILD_SERVER=OFF`, and like
 
 ## Run it every day
 
-Lost your password? `hrmonitor reset-account`. Want a copy of everything? `hrmonitor backup copy.db`, and
-`hrmonitor restore copy.db` brings it back.
+Lost your password? `hrmonitor reset-account`. Want a copy of everything? `hrmonitor backup copy.db`, and `hrmonitor restore copy.db` brings it back.
 
 [docs/SERVER.md](docs/SERVER.md) explains all options, how to start the server by itself, how to update,
 and how to **use it away from home**. Do not just forward a port: the server refuses visitors from the
@@ -183,5 +180,6 @@ Readings come from consumer sensors and are meant for fun. Do not base health de
 
 ## License
 
-[MIT](LICENSE). The bundled Archivo typeface is under the
-[SIL Open Font License](web/assets/archivo-OFL.txt).
+This project uses the [MIT](LICENSE): see the [license](LICENSE)
+
+The bundled Archivo typeface is under the [SIL Open Font License](web/assets/archivo-OFL.txt)
