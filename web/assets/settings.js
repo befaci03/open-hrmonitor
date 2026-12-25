@@ -37,6 +37,16 @@ export function settingsPage(main, context) {
   showStarts();
 
   const save = guarded(async () => {
+    const days = Number(retention.value);
+    const before = context.settings.retention_days;
+    if (days > 0 && (before === 0 || days < before)) {
+      const sure = await confirmAction({
+        title: "Delete older readings?",
+        body: `Readings older than ${days} ${days === 1 ? "day" : "days"} will be deleted within the hour. This cannot be undone.`,
+        action: "Save and delete",
+      });
+      if (!sure) return;
+    }
     await api.put("/settings", {
       zones: {
         max_hr: Number(maxHr.value),
@@ -146,7 +156,7 @@ function account() {
       "Account",
       null,
       field("Current password", current),
-      field("New password", next, "At least 10 characters."),
+      field("New password", next, "At least 10 characters. A few random words work well."),
       h(
         "div",
         { class: "row" },

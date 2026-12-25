@@ -26,13 +26,19 @@ use crate::error::{ApiError, ApiResult};
 pub struct Options {
     /// Where the server listens. Tells devices which address to use.
     pub listen: SocketAddr,
-    /// Trust `X-Forwarded-For` and mark cookies as HTTPS-only.
+    /// Trust the headers of a reverse proxy that runs elsewhere on this network.
     pub behind_proxy: bool,
+    /// Answer visitors from the internet although nothing is encrypted.
+    pub allow_public_http: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { listen: SocketAddr::from((Ipv4Addr::LOCALHOST, hrm_protocol::DEFAULT_PORT)), behind_proxy: false }
+        Self {
+            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, hrm_protocol::DEFAULT_PORT)),
+            behind_proxy: false,
+            allow_public_http: false,
+        }
     }
 }
 
@@ -46,6 +52,7 @@ pub struct Shared {
     pub settings: RwLock<Arc<Settings>>,
     pub pairing: auth::Pairing,
     pub logins: auth::LoginLimiter,
+    pub triggers: api::TriggerLimiter,
     /// Printed to the console on first run. Whoever can read it may create the account.
     pub setup_token: Mutex<Option<String>>,
     pub options: Options,
@@ -73,6 +80,7 @@ impl AppState {
             settings: RwLock::new(Arc::new(settings)),
             pairing: auth::Pairing::default(),
             logins: auth::LoginLimiter::default(),
+            triggers: api::TriggerLimiter::default(),
             setup_token: Mutex::new((!has_owner).then(auth::random_token)),
             options,
         })))
@@ -140,6 +148,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/", get(assets::dashboard_page))
         .route("/assets/{*path}", get(assets::asset))
+        .layer(from_fn_with_state(state.clone(), auth::refuse_plain_internet))
         .layer(axum::middleware::map_response(assets::security_headers))
         .with_state(state)
 }

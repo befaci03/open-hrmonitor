@@ -1,5 +1,9 @@
 //! JSON API behind the dashboard, plus the read-only widget endpoints.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
@@ -11,7 +15,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::auth::{self, ClientIp, Session};
+use crate::auth::{self, Caller, Session};
 use crate::db::{self, Device, History, Settings, Widget};
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Current, Event};
@@ -63,7 +67,11 @@ pub struct SetupRequest {
     password: String,
 }
 
-pub async fn setup(State(state): State<AppState>, Json(body): Json<SetupRequest>) -> ApiResult<Response> {
+pub async fn setup(
+    State(state): State<AppState>,
+    caller: Caller,
+    Json(body): Json<SetupRequest>,
+) -> ApiResult<Response> {
     if state.setup_token().is_none_or(|expected| expected != body.token) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -71,14 +79,14 @@ pub async fn setup(State(state): State<AppState>, Json(body): Json<SetupRequest>
         ));
     }
     let username = clean_name(&body.username)?;
-    auth::check_new_password(&body.password)?;
+    auth::check_new_password(&body.password, &username)?;
     let hash = auth::hash_password(body.password).await?;
     if !state.db.call(move |db| db::create_owner(db, &username, &hash)).await? {
         return Err(ApiError::new(StatusCode::CONFLICT, "An account already exists. Sign in instead."));
     }
     *state.setup_token.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     tracing::info!("account created");
-    signed_in(&state).await
+    signed_in(&state, caller).await
 }
 
 #[derive(Deserialize)]
@@ -89,9 +97,10 @@ pub struct LoginRequest {
 
 pub async fn login(
     State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
+    caller: Caller,
     Json(body): Json<LoginRequest>,
 ) -> ApiResult<Response> {
+    let ip = caller.ip;
     state.logins.take(ip)?;
     let stored = state
         .db
@@ -103,19 +112,19 @@ pub async fn login(
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Wrong username or password."));
     }
     state.logins.reset(ip);
-    signed_in(&state).await
+    signed_in(&state, caller).await
 }
 
-async fn signed_in(state: &AppState) -> ApiResult<Response> {
+async fn signed_in(state: &AppState, caller: Caller) -> ApiResult<Response> {
     let token = auth::create_session(state).await?;
-    let cookie = auth::session_cookie(state, &token, auth::SESSION_DAYS * 86_400);
+    let cookie = auth::session_cookie(&token, auth::SESSION_DAYS * 86_400, caller.secure);
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
 }
 
-pub async fn logout(State(state): State<AppState>, Session(hash): Session) -> ApiResult<Response> {
+pub async fn logout(State(state): State<AppState>, caller: Caller, Session(hash): Session) -> ApiResult<Response> {
     state.db.call(move |db| db.execute("DELETE FROM sessions WHERE token_hash = ?1", [hash])).await?;
     state.hub.send(Event::SessionEnded(hash));
-    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, auth::session_cookie(&state, "", 0))]).into_response())
+    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, auth::session_cookie("", 0, caller.secure))]).into_response())
 }
 
 #[derive(Deserialize)]
@@ -128,12 +137,12 @@ pub struct PasswordRequest {
 pub async fn change_password(
     State(state): State<AppState>,
     Session(session): Session,
-    ClientIp(ip): ClientIp,
+    Caller { ip, .. }: Caller,
     Json(body): Json<PasswordRequest>,
 ) -> ApiResult<StatusCode> {
     state.logins.take(ip)?;
-    auth::check_new_password(&body.new)?;
-    let stored = state.db.call(|db| db::owner(db)).await?.map(|(_, hash)| hash);
+    let (username, stored) = state.db.call(|db| db::owner(db)).await?.unzip();
+    auth::check_new_password(&body.new, username.as_deref().unwrap_or_default())?;
     if !auth::verify_password(body.current, stored).await? {
         return Err(ApiError::bad_request("The current password is wrong."));
     }
@@ -158,10 +167,27 @@ pub async fn end_other_sessions(State(state): State<AppState>, Session(session):
 }
 
 /// Which addresses devices and other computers can use.
-pub async fn network(State(state): State<AppState>, _: Session) -> Json<Value> {
+///
+/// `problems` lists what looks wrong with the setup, judging by how this very request got here.
+pub async fn network(State(state): State<AppState>, caller: Caller, _: Session) -> Json<Value> {
+    let mut problems = Vec::new();
+    if let Some(proxy) = caller.ignored_proxy {
+        problems.push(format!(
+            "Requests come through a proxy at {proxy} that this server does not trust, so everyone shares one login \
+             limit. If the proxy is yours, start the server with --behind-proxy."
+        ));
+    }
+    if !caller.secure && !caller.is_nearby() {
+        problems.push(
+            "You opened this dashboard over the internet without HTTPS. Anyone on the way can read your password and \
+             your heart rate. Set up HTTPS, then change your password."
+                .to_owned(),
+        );
+    }
     let listen = state.options.listen;
     Json(json!({
         "addresses": network::reachable_addresses(listen),
+        "problems": problems,
         "local_only": listen.ip().is_loopback() && !state.options.behind_proxy,
     }))
 }
@@ -402,6 +428,22 @@ pub async fn widget_text(State(state): State<AppState>, Path(token): Path<String
     Ok(([(ACCESS_CONTROL_ALLOW_ORIGIN, "*")], text).into_response())
 }
 
+/// Keeps a chat bot that ran wild from drowning a widget in events.
+#[derive(Default)]
+pub struct TriggerLimiter(Mutex<HashMap<i64, (u32, Instant)>>);
+
+impl TriggerLimiter {
+    const PER_SECOND: u32 = 20;
+
+    fn allows(&self, widget_id: i64) -> bool {
+        let mut recent = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        recent.retain(|_, (_, since)| since.elapsed() < Duration::from_secs(1));
+        let (count, _) = recent.entry(widget_id).or_insert((0, Instant::now()));
+        *count += 1;
+        *count <= Self::PER_SECOND
+    }
+}
+
 /// Play the animations of a widget that wait for an event. Takes GET as well as POST, because plenty
 /// of chat bots and stream tools can do nothing but open an address.
 pub async fn trigger(
@@ -414,6 +456,9 @@ pub async fn trigger(
     }
     let widget_id =
         state.db.call(move |db| db::widget_by_hook(db, &token)).await?.ok_or_else(|| ApiError::not_found("widget"))?;
+    if !state.triggers.allows(widget_id) {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "Too many events at once. Slow down."));
+    }
     state.hub.send(Event::Triggered { widget_id, name: name.into() });
     Ok((StatusCode::NO_CONTENT, [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")]).into_response())
 }

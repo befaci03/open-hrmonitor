@@ -122,7 +122,7 @@ impl Widget {
             token: row.get(2)?,
             hook_token: row.get(3)?,
             device_id: row.get(4)?,
-            config: serde_json::from_str(&config).unwrap_or_default(),
+            config: parse_or_default(&config, "a widget"),
         })
     }
 }
@@ -232,6 +232,7 @@ pub struct History {
 
 impl Db {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
+        make_private(path)?;
         let connection = Connection::open(path)?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
@@ -285,9 +286,17 @@ impl Db {
     }
 }
 
+/// Better to start with defaults than not at all, but never without a word.
+fn parse_or_default<T: Default + serde::de::DeserializeOwned>(json: &str, what: &str) -> T {
+    serde_json::from_str(json).unwrap_or_else(|error| {
+        tracing::error!("{what} cannot be read, using the defaults: {error}");
+        T::default()
+    })
+}
+
 pub fn load_settings(db: &Connection) -> rusqlite::Result<Settings> {
     let json: Option<String> = db.query_row("SELECT json FROM settings", [], |row| row.get(0)).optional()?;
-    Ok(json.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
+    Ok(json.map(|json| parse_or_default(&json, "the settings")).unwrap_or_default())
 }
 
 pub fn save_settings(db: &Connection, json: &str) -> rusqlite::Result<usize> {
@@ -307,6 +316,26 @@ pub fn backup(from: &Path, to: &Path) -> anyhow::Result<()> {
     if let Err(error) = copied {
         let _ = std::fs::remove_file(to);
         return Err(error.into());
+    }
+    Ok(())
+}
+
+/// Keep other users of this computer out of the database, also when the folder is open to them.
+/// SQLite gives the files it puts next to it the same permissions.
+fn make_private(path: &Path) -> std::io::Result<()> {
+    if !path.exists() {
+        return create_private_file(path);
+    }
+    #[cfg(unix)]
+    for suffix in ["", "-wal", "-shm"] {
+        use std::os::unix::fs::PermissionsExt;
+        let mut file = path.as_os_str().to_owned();
+        file.push(suffix);
+        if let Ok(metadata) = std::fs::metadata(&file)
+            && metadata.permissions().mode() & 0o077 != 0
+        {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
+        }
     }
     Ok(())
 }

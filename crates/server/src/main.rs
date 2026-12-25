@@ -22,17 +22,27 @@ struct Cli {
     #[arg(long, env = "HRM_DATA_DIR", global = true)]
     data_dir: Option<PathBuf>,
 
-    /// Set this when an HTTPS reverse proxy sits in front: trusts X-Forwarded-For and marks
-    /// cookies as HTTPS-only. Leave it off otherwise, or clients can fake their address.
-    #[arg(long, env = "HRM_BEHIND_PROXY")]
+    /// Trust an HTTPS reverse proxy that runs in a container or on another computer of this network.
+    /// A proxy or tunnel on this computer works without it.
+    #[arg(long, env = "HRM_BEHIND_PROXY", value_parser = switch())]
     behind_proxy: bool,
 
+    /// Answer the internet without HTTPS. Everyone on the way can read your password and your heart
+    /// rate, so better use a VPN or a reverse proxy.
+    #[arg(long, env = "HRM_ALLOW_PUBLIC_HTTP", value_parser = switch())]
+    allow_public_http: bool,
+
     /// Do not announce the server on the local network.
-    #[arg(long, env = "HRM_NO_MDNS")]
+    #[arg(long, env = "HRM_NO_MDNS", value_parser = switch())]
     no_mdns: bool,
 
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+/// Environment variables get "1", "yes" and even nothing at all. Take them for what they mean.
+fn switch() -> clap::builder::FalseyValueParser {
+    clap::builder::FalseyValueParser::new()
 }
 
 #[derive(Subcommand)]
@@ -90,12 +100,17 @@ async fn main() -> anyhow::Result<()> {
     })?;
     let listen = listener.local_addr()?;
     let port = listen.port();
-    let state = AppState::new(db, Options { listen, behind_proxy: cli.behind_proxy }).await?;
+    let state =
+        AppState::new(db, Options { listen, behind_proxy: cli.behind_proxy, allow_public_http: cli.allow_public_http })
+            .await?;
     tracing::info!("listening on {listen}");
 
     match state.setup_token() {
         Some(token) => println!("\n  Create your account:  http://localhost:{port}/#setup={token}\n"),
         None => println!("\n  Dashboard:  http://localhost:{port}/\n"),
+    }
+    if cli.allow_public_http {
+        tracing::warn!("visitors from the internet are let in without encryption");
     }
     if let Some(address) = network::reachable_addresses(listen).first() {
         println!("  From your watch and other devices:  {address}\n");

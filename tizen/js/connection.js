@@ -9,8 +9,19 @@
   function socketUrl(text) {
     var match = /^(?:(https?|wss?):\/\/)?([a-z0-9.\-]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?\/*$/i.exec(text.trim());
     if (!match) return null;
-    var secure = /^(https|wss)$/i.test(match[1] || "");
+    // Without a scheme, only trust the own network with plain text. The token and the heart rate
+    // should not cross the internet unencrypted because of a missing "https".
+    var secure = match[1] ? /^(https|wss)$/i.test(match[1]) : !isNearby(match[2]);
     return (secure ? "wss://" : "ws://") + match[2] + ":" + (match[3] || (secure ? 443 : 7373)) + "/ws/device";
+  }
+
+  /** Whether this name or address looks like it belongs to a home network or VPN. */
+  function isNearby(host) {
+    if (host.indexOf(".") < 0 || host.charAt(0) === "[") return true;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+      return /^(10|127|192\.168|169\.254|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(host);
+    }
+    return /(^|\.)(local|lan|home|internal|intranet|private|corp|localdomain|home\.arpa|box|ts\.net)$/i.test(host);
   }
 
   /** Trade the code from the dashboard for a permanent token. `done(problem, token)` runs once. */

@@ -17,6 +17,7 @@ use jxl_oxide::{AllocTracker, JxlImage};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use crate::auth::Session;
 use crate::db::Db;
@@ -101,6 +102,9 @@ pub async fn upload(State(state): State<AppState>, _: Session, body: Bytes) -> A
     let (kind, bytes) = match sniff(&body).ok_or_else(|| ApiError::bad_request(unknown))? {
         Format::Ready(kind) => (kind, body),
         Format::JpegXl => {
+            // Decoding can take a lot of memory, so one at a time.
+            static DECODING: Semaphore = Semaphore::const_new(1);
+            let _permit = DECODING.acquire().await.map_err(ApiError::internal)?;
             let converted = tokio::task::spawn_blocking(move || jxl_to_png(&body)).await?;
             let problem = |error| ApiError::bad_request(format!("This JPEG XL picture cannot be read: {error}."));
             (PNG, Bytes::from(converted.map_err(problem)?))

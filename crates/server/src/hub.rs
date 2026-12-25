@@ -14,6 +14,8 @@ const ACTIVE_GRACE_MS: i64 = 10_000;
 /// A pause this long starts a new session, with fresh minimum, average and maximum.
 const SESSION_GAP_MS: i64 = 5 * 60_000;
 const RECENT_MS: i64 = 5 * 60_000;
+/// Readings are never from the future, unless the clock moved.
+const CLOCK_SLACK_MS: i64 = 2_000;
 /// Bounds memory if a device floods us with readings.
 const MAX_RECENT: usize = 1200;
 
@@ -177,6 +179,11 @@ impl Hub {
         let mut inner = self.lock();
         let smoothing = inner.tuning.smoothing;
         let source = inner.sources.entry(device_id).or_insert_with(Source::new);
+        // The clock was set back, for example by a time server. Without a fresh start, everything
+        // would look late until the clock has caught up.
+        if source.latest_ts().is_some_and(|latest| latest > crate::now_ms() + CLOCK_SLACK_MS) {
+            *source = Source::new();
+        }
         let news = samples.iter().filter(|sample| source.push(**sample)).count();
         let Some(current) = source.current(smoothing).filter(|_| news > 0) else { return };
 
@@ -339,5 +346,14 @@ mod tests {
         assert!(hub.is_online(1));
         drop(second);
         assert!(!hub.is_online(1));
+    }
+
+    #[test]
+    fn a_clock_that_was_set_back_does_not_silence_devices() {
+        let hub = Hub::default();
+        let now = crate::now_ms();
+        hub.publish(1, &[Sample { ts: now + 3_600_000, bpm: 80 }]);
+        hub.publish(1, &[Sample { ts: now, bpm: 90 }]);
+        assert_eq!(hub.current(None).unwrap().1.bpm, 90);
     }
 }

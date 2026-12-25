@@ -59,7 +59,7 @@ export function signInPage(app, { setup_required: setup }, onDone) {
         "form",
         { onsubmit },
         field("Username", username),
-        field("Password", password, setup && "At least 10 characters."),
+        field("Password", password, setup && "At least 10 characters. A few random words work well."),
         problem,
         submit,
       ),

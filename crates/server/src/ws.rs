@@ -252,7 +252,7 @@ pub async fn live(
 ) -> Response {
     // WebSockets ignore CORS, so without this any website could listen in using our cookie.
     if auth::is_same_origin(&headers) != Some(true) {
-        return ApiError::new(StatusCode::FORBIDDEN, "Cross-site request refused.").into_response();
+        return ApiError::new(StatusCode::FORBIDDEN, auth::CROSS_SITE).into_response();
     }
     limits(upgrade).on_upgrade(move |socket| viewer_session(state, socket, Viewer::Dashboard(session)))
 }

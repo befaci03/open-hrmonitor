@@ -145,8 +145,17 @@ function shell() {
       ),
     ),
     h("p", { id: "offline-banner", class: "banner", role: "status", hidden: true }, "Connection to the server lost. Trying again."),
+    h("div", { id: "problems" }),
     h("main", {}),
   ];
+}
+
+/** Tell the owner when this server is set up in a way that puts them at risk. */
+async function showProblems() {
+  const { problems } = await api.get("/network");
+  document.getElementById("problems")?.replaceChildren(
+    ...problems.map((problem) => h("p", { class: "banner", role: "alert" }, problem)),
+  );
 }
 
 async function signedIn() {
@@ -160,6 +169,7 @@ async function signedIn() {
   });
   addEventListener("hashchange", showPage);
   showPage();
+  showProblems().catch(() => {});
 }
 
 async function signedOut() {

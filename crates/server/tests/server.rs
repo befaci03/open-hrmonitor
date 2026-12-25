@@ -3,6 +3,9 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderMap, Request};
 use futures_util::{SinkExt, StreamExt};
 use hrm_server::db::{self, Db};
 use hrm_server::{AppState, Options, router};
@@ -12,6 +15,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -534,4 +538,113 @@ async fn backups_are_complete_private_and_never_overwrite() {
     }
     let copy = Db::open(&to).unwrap();
     assert!(copy.call(move |db| db::widget_by_token(db, &token)).await.unwrap().is_some());
+}
+
+/// Send a request as if it came from `peer`, which no real socket in a test could.
+async fn from(
+    server: &Server,
+    peer: &str,
+    headers: &[(&str, &str)],
+    method: Method,
+    path: &str,
+    body: Value,
+) -> (StatusCode, HeaderMap, Value) {
+    let mut request = Request::builder().method(method).uri(path).header("content-type", "application/json");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    if let Some(cookie) = &server.cookie {
+        request = request.header("cookie", cookie);
+    }
+    let mut request = request.body(Body::from(body.to_string())).unwrap();
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::new(peer.parse().unwrap(), 50_000)));
+    let response = router(server.state.clone()).oneshot(request).await.unwrap();
+    let (status, headers) = (response.status(), response.headers().clone());
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, headers, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+#[tokio::test]
+async fn a_forwarded_port_does_not_expose_the_server() {
+    let server = Server::ready().await;
+    let widget: Value = server
+        .call(Method::POST, "/api/widgets", json!({ "name": "w", "device_id": null }))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let link = format!("/w/{}/bpm.json", widget["token"].as_str().unwrap());
+    let fake = [("x-forwarded-for", "192.168.1.4"), ("x-forwarded-proto", "https")];
+    for path in ["/", "/api/status", "/api/settings", "/ws/live", "/ws/device", link.as_str()] {
+        for headers in [&[][..], &fake] {
+            let (status, _, body) = from(&server, "203.0.113.7", headers, Method::GET, path, Value::Null).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+            assert!(body["error"].as_str().unwrap().contains("own network"), "{path}");
+        }
+    }
+    for near in ["127.0.0.1", "192.168.1.4", "100.101.102.103", "::ffff:10.0.0.2"] {
+        assert_eq!(from(&server, near, &[], Method::GET, &link, Value::Null).await.0, StatusCode::OK, "{near}");
+    }
+}
+
+#[tokio::test]
+async fn cookies_and_warnings_follow_the_way_a_visitor_came() {
+    let server = Server::ready().await;
+    let login = json!({ "username": "yuki", "password": PASSWORD });
+    let secure = async |peer: &str, headers: &[(&str, &str)]| {
+        let (status, answer, _) = from(&server, peer, headers, Method::POST, "/api/login", login.clone()).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        answer["set-cookie"].to_str().unwrap().contains("; Secure")
+    };
+    let https = [("x-forwarded-for", "203.0.113.7"), ("x-forwarded-proto", "https")];
+    let http = [("x-forwarded-for", "203.0.113.7"), ("x-forwarded-proto", "http")];
+    assert!(secure("127.0.0.1", &https).await);
+    assert!(!secure("127.0.0.1", &http).await, "the browser would throw the cookie away");
+    assert!(!secure("192.168.1.4", &https).await, "anyone on the network can claim that");
+
+    let problems = async |peer: &str, headers: &[(&str, &str)]| {
+        let (_, _, body) = from(&server, peer, headers, Method::GET, "/api/network", Value::Null).await;
+        body["problems"].as_array().unwrap().iter().map(|problem| problem.to_string()).collect::<String>()
+    };
+    assert_eq!(problems("192.168.1.4", &[]).await, "");
+    assert_eq!(problems("127.0.0.1", &https).await, "");
+    assert!(problems("127.0.0.1", &http).await.contains("without HTTPS"));
+    assert!(problems("172.17.0.2", &https).await.contains("--behind-proxy"));
+}
+
+#[tokio::test]
+async fn trigger_links_cannot_flood_a_widget() {
+    let server = Server::ready().await;
+    let widget: Value = server
+        .call(Method::POST, "/api/widgets", json!({ "name": "w", "device_id": null }))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let path = format!("/hook/{}/cheer", widget["hook_token"].as_str().unwrap());
+    let mut refused = 0;
+    for _ in 0..60 {
+        refused +=
+            u32::from(server.call(Method::GET, &path, Value::Null).await.status() == StatusCode::TOO_MANY_REQUESTS);
+    }
+    assert!(refused >= 20, "{refused}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_database_in_an_open_folder_is_still_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = dir.path().join("hrmonitor.db");
+    let modes = || {
+        let files = std::fs::read_dir(dir.path()).unwrap();
+        files.map(|file| file.unwrap().metadata().unwrap().permissions().mode() & 0o777).collect::<Vec<_>>()
+    };
+    let db = Db::open(&path).unwrap();
+    assert!(modes().len() >= 2 && modes().iter().all(|mode| *mode == 0o600), "{:?}", modes());
+    drop(db);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let _db = Db::open(&path).unwrap();
+    assert!(modes().iter().all(|mode| *mode == 0o600), "an older database is fixed as well");
 }

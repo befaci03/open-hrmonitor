@@ -69,7 +69,7 @@ The dashboard uses `/ws/live`, which has the same messages plus `devices_changed
 | | |
 | --- | --- |
 | `GET /w/{token}/bpm.json`, `GET /w/{token}/bpm.txt` | Current reading of a widget |
-| `GET` or `POST /hook/{secret}/{event}` | Trigger an event: up to 32 letters, digits and dashes |
+| `GET` or `POST /hook/{secret}/{event}` | Trigger an event: up to 32 letters, digits and dashes, and at most 20 per second |
 | `GET /healthz` | Answers `ok` |
 
 `/api` belongs to the dashboard, needs its session cookie and may change at any time.

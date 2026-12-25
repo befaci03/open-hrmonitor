@@ -2,6 +2,8 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
+use if_addrs::IfAddr;
+
 use hrm_protocol::DEFAULT_PORT;
 
 /// Virtual networks of containers and machines. No watch will ever knock from there.
@@ -46,6 +48,36 @@ pub fn reachable_addresses(bind: SocketAddr) -> Vec<SocketAddr> {
     found
 }
 
+/// Whether an address belongs to a home network or a VPN, and not to the internet.
+pub fn is_nearby(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    let private = match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            // 100.64.0.0/10 is what Tailscale and similar VPNs hand out.
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
+    };
+    // With IPv6, and on some campuses, even the neighbours have public addresses.
+    private || shares_a_network(ip)
+}
+
+fn shares_a_network(ip: IpAddr) -> bool {
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
+    interfaces.into_iter().any(|interface| match (ip, interface.addr) {
+        (IpAddr::V4(ip), IfAddr::V4(own)) => {
+            let mask = u32::from(own.netmask);
+            mask != 0 && u32::from(ip) & mask == u32::from(own.ip) & mask
+        }
+        (IpAddr::V6(ip), IfAddr::V6(own)) => {
+            let mask = u128::from(own.netmask);
+            mask != 0 && u128::from(ip) & mask == u128::from(own.ip) & mask
+        }
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +94,18 @@ mod tests {
         assert_eq!(parsed("::1").as_deref(), Some("[::1]:7373"));
         assert_eq!(parsed("nonsense"), None);
         assert_eq!(parsed("99999"), None);
+    }
+
+    #[test]
+    fn neighbours_are_told_from_the_internet() {
+        let nearby = |ip: &str| is_nearby(ip.parse().unwrap());
+        let home = ["127.0.0.1", "192.168.1.4", "10.0.0.9", "172.17.0.1", "100.100.1.2", "::1", "fd00::1", "fe80::1"];
+        for ip in home.into_iter().chain(["::ffff:192.168.1.4"]) {
+            assert!(nearby(ip), "{ip}");
+        }
+        for ip in ["203.0.113.7", "8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
+            assert!(!nearby(ip), "{ip}");
+        }
     }
 
     #[test]

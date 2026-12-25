@@ -92,6 +92,9 @@ your network needs that door open.
   the computer: allow TCP port 7373.
 - The server has to listen on the network. `--bind 127.0.0.1:7373` keeps everyone else out.
 
+- Type `http://` in front if your computer has a name like `pc.example.com` and no HTTPS. Without it, the
+  app insists on encryption for anything that looks like the internet.
+
 **"Looking for a pulse" does not go away**: wear the watch a little tighter, a finger's width above
 the wrist bone, and clean the sensor.
 

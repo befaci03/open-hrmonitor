@@ -104,7 +104,8 @@ reload. Single parts can be switched off with `-DHRM_BUILD_SERVER=OFF`, and like
 | --- | --- | --- |
 | `--bind` | `HRM_BIND` | Address, IP or port to listen on, `0.0.0.0:7373` by default |
 | `--data-dir` | `HRM_DATA_DIR` | Where the database lives |
-| `--behind-proxy` | `HRM_BEHIND_PROXY` | Set it behind an HTTPS reverse proxy, and only then |
+| `--behind-proxy` | `HRM_BEHIND_PROXY` | Trust an HTTPS reverse proxy that runs in a container or on another computer |
+| `--allow-public-http` | `HRM_ALLOW_PUBLIC_HTTP` | Answer the internet without HTTPS. Better not. |
 | `--no-mdns` | `HRM_NO_MDNS` | Do not announce the server on the network |
 
 Lost your password? Run `hrmonitor reset-account`, then start the server again for a new setup link.
@@ -118,20 +119,41 @@ the firewall of your computer.
 
 ### Using it away from home
 
-On your own network, traffic is plain HTTP. **Do not forward port 7373 to the internet as it is.** Use
-a VPN such as WireGuard or Tailscale, or put a reverse proxy with HTTPS in front. With Caddy:
+On your own network, traffic is plain HTTP. That is fine at home, but not on the internet, so the server
+**refuses visitors from the internet** that reach it directly, for example through a forwarded port.
+Use one of these instead:
 
-```
-hr.example.com {
-    reverse_proxy 127.0.0.1:7373
-}
-```
+- **A VPN** such as WireGuard or Tailscale. Nothing to set up here, just use the address of your computer
+  inside the VPN.
+- **A reverse proxy or tunnel with HTTPS** on the same computer. With Caddy:
 
-```sh
-hrmonitor --bind 127.0.0.1:7373 --behind-proxy
-```
+  ```
+  hr.example.com {
+      reverse_proxy 127.0.0.1:7373
+  }
+  ```
 
-Then type `https://hr.example.com` as the server address on your devices.
+  Start the server with `--bind 127.0.0.1:7373`, so that the proxy is the only way in. Then type
+  `hr.example.com` as the server address on your devices.
+
+If the proxy runs in a container or on another computer, add `--behind-proxy`. Proxies other than Caddy
+may need to be told to pass on the `Host` header and to set `X-Forwarded-For` and `X-Forwarded-Proto`.
+If something about this looks wrong, the dashboard tells you.
+
+## Security
+
+- One account, with a password hashed with Argon2id. Creating it needs the link from the terminal.
+- Sign-in attempts are limited, per address and in total.
+- Watches get a token of their own that you can revoke on the **Devices** page. Pairing codes work once
+  and expire after five minutes or five wrong guesses.
+- Widget links only read the current heart rate. Trigger links only play animations.
+- Widgets with code run in a sandbox, away from your account. They do see your heart rate and can send
+  it elsewhere, so mind whose code you use.
+- The database is only readable by you. It is not encrypted, and neither are backups.
+- On a network you share with strangers, such as in a café, others can reach the sign-in page and might
+  read along. Use `--bind 127.0.0.1:7373` there, or a VPN.
+
+Found a hole? Please report it privately through the **Security** tab of the repository.
 
 ## What is where
 
