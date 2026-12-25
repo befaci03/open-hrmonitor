@@ -540,6 +540,43 @@ async fn backups_are_complete_private_and_never_overwrite() {
     assert!(copy.call(move |db| db::widget_by_token(db, &token)).await.unwrap().is_some());
 }
 
+async fn owner_of(db: &Db) -> String {
+    db.call(|db| Ok(db::owner(db)?.expect("nobody").0)).await.unwrap()
+}
+
+#[tokio::test]
+async fn restoring_replaces_everything_even_after_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+
+    let db = Db::open(&path("live.db")).unwrap();
+    db.call(|db| db::create_owner(db, "before", "x")).await.unwrap();
+    db::backup(&path("live.db"), &path("copy.db")).unwrap();
+    db.call(|db| db.execute("UPDATE owner SET username = 'after'", [])).await.unwrap();
+
+    let refusal = db::restore(&path("copy.db"), &path("live.db")).unwrap_err();
+    assert!(refusal.to_string().contains("still running"), "{refusal}");
+
+    // What a crash leaves behind: the changes sit in the -wal file.
+    for suffix in ["", "-wal"] {
+        std::fs::copy(path(&format!("live.db{suffix}")), path(&format!("crashed.db{suffix}"))).unwrap();
+    }
+    let previous = db::restore(&path("copy.db"), &path("crashed.db")).unwrap().unwrap();
+    assert_eq!(owner_of(&Db::open(&path("crashed.db")).unwrap()).await, "before");
+    assert_eq!(owner_of(&Db::open(&previous).unwrap()).await, "after", "nothing is lost");
+
+    // A broken database must not be in the way, and neither must none at all.
+    std::fs::write(path("broken.db"), "garbage").unwrap();
+    assert!(db::restore(&path("copy.db"), &path("broken.db")).unwrap().is_some());
+    assert!(db::restore(&path("copy.db"), &path("new.db")).unwrap().is_none());
+    assert!(Db::open(&path("new.db")).is_ok());
+
+    std::fs::write(path("notes.txt"), "not a backup").unwrap();
+    assert!(db::restore(&path("notes.txt"), &path("new.db")).is_err());
+    assert!(db::restore(&path("new.db"), &path("new.db")).is_err());
+    assert_eq!(owner_of(&Db::open(&path("new.db")).unwrap()).await, "before", "left alone");
+}
+
 /// Send a request as if it came from `peer`, which no real socket in a test could.
 async fn from(
     server: &Server,

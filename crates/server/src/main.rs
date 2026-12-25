@@ -52,6 +52,9 @@ enum Command {
     /// Copy the database into a file, also while the server runs. Treat it like a password: it
     /// holds your readings and widget links.
     Backup { file: PathBuf },
+    /// Go back to a backup, also on a new computer. Stop the server first. The current database is kept
+    /// under another name.
+    Restore { file: PathBuf },
 }
 
 #[tokio::main]
@@ -71,6 +74,15 @@ async fn main() -> anyhow::Result<()> {
             .to_owned(),
     };
     let db_path = data_dir.join("hrmonitor.db");
+    if let Some(Command::Restore { file }) = &cli.command {
+        create_private_dir(&data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
+        let previous = db::restore(file, &db_path).with_context(|| format!("cannot restore {}", file.display()))?;
+        println!("Restored {}. You can start the server now.", file.display());
+        if let Some(previous) = previous {
+            println!("The previous database is now {}. Delete it when you no longer need it.", previous.display());
+        }
+        return Ok(());
+    }
     if cli.command.is_some() && !db_path.exists() {
         bail!("there is no database in {}. Pass the same --data-dir as to the server", data_dir.display());
     }
@@ -85,14 +97,11 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::Backup { file }) => {
             db::backup(&db_path, &file).with_context(|| format!("cannot back up to {}", file.display()))?;
-            println!(
-                "Saved to {}. To restore it, stop the server and copy it to {}.",
-                file.display(),
-                db_path.display()
-            );
+            println!("Saved to {0}. To go back to it, stop the server and run: hrmonitor restore {0}", file.display());
             return Ok(());
         }
-        None => {}
+        // Handled above, since it has to happen before the database is opened.
+        Some(Command::Restore { .. }) | None => {}
     }
 
     let listener = TcpListener::bind(cli.bind).await.with_context(|| {

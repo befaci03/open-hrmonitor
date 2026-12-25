@@ -16,14 +16,21 @@ The first message has to arrive within 10 seconds, and is one of these:
 ```
 
 `kind` is `wear_os`, `tizen`, `health_connect`, `ble_strap`, `simulator` or `other`. Codes come from
-**Pair a device**, work once and expire. Pairing answers with a permanent token. Keep it safe:
+**Pair a device**, work once and expire.
+
+The server answers `pair` with a permanent token, which you use for `auth` from then on. Keep it safe:
 
 ```json
 { "type": "paired", "device_id": 1, "token": "…" }
+```
+
+It answers `auth` with:
+
+```json
 { "type": "ready", "device_id": 1 }
 ```
 
-From then on, send:
+After either one, on the same connection, send:
 
 | Message | |
 | --- | --- |
@@ -41,6 +48,40 @@ Errors look like `{"type":"error","code":"unauthorized","message":"…"}`:
 | `bad_code` | The pairing code is wrong, expired or used |
 | `bad_message` | The server did not understand |
 | `internal` | Try again later |
+
+### A device in 30 lines
+
+Save this as `device.ts` and run it with [Bun](https://bun.sh): `bun device.ts 123456`, with a code from
+**Pair a device**. It remembers its token, so later runs need no code.
+
+```ts
+const tokenFile = Bun.file("token.txt");
+const code = Bun.argv[2];
+const hello = code
+  ? { type: "pair", code, name: "My device", kind: "other", model: "Homemade" }
+  : { type: "auth", token: await tokenFile.text() };
+
+// Replace this with your sensor.
+const measure = () => 80 + Math.round(Math.random() * 10);
+
+const socket = new WebSocket("ws://localhost:7373/ws/device");
+const send = (message: object) => socket.send(JSON.stringify(message));
+
+socket.onopen = () => send(hello);
+socket.onmessage = async ({ data }) => {
+  const message = JSON.parse(data);
+  if (message.type === "paired") await Bun.write(tokenFile, message.token);
+  if (message.type === "paired" || message.type === "ready") {
+    setInterval(() => send({ type: "hr", bpm: measure() }), 1000);
+  }
+  if (message.type === "error") {
+    console.error(message.message);
+    process.exit(1);
+  }
+};
+// A real one should wait a little and connect again.
+socket.onclose = () => process.exit(1);
+```
 
 ## Widgets: `/ws/widget`
 

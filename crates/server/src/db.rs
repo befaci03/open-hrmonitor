@@ -320,6 +320,63 @@ pub fn backup(from: &Path, to: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Replace the database with a backup. Returns where the previous one went, if there was one.
+///
+/// Copying the file by hand is a trap: after a crash, SQLite finds the leftover `-wal` file of the old
+/// database and quietly plays it back over the backup.
+pub fn restore(backup_file: &Path, to: &Path) -> anyhow::Result<Option<PathBuf>> {
+    check_backup(backup_file)?;
+    let exists = to.exists();
+    if exists {
+        anyhow::ensure!(backup_file.canonicalize()? != to.canonicalize()?, "this is the database itself");
+        anyhow::ensure!(!is_in_use(to), "the server is still running. Stop it first");
+    }
+
+    // The slow part comes first, so that running out of space changes nothing.
+    let incoming = with_suffix(to, "-restoring");
+    let _ = std::fs::remove_file(&incoming);
+    backup(backup_file, &incoming)?;
+
+    let previous = to.with_file_name(format!("before-restore-{}.db", crate::now_ms()));
+    // Moved instead of copied, because a broken database is a good reason to be here. The files next to
+    // it may exist without it, and would spoil the backup just the same.
+    for suffix in ["-wal", "-shm", ""] {
+        let file = with_suffix(to, suffix);
+        if file.exists() {
+            std::fs::rename(&file, with_suffix(&previous, suffix))?;
+        }
+    }
+    std::fs::rename(&incoming, to)?;
+    Ok(exists.then_some(previous))
+}
+
+fn check_backup(path: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(path.is_file(), "there is no such file");
+    let version = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|db| {
+        db.query_row("SELECT count(*) FROM widgets", [], |_| Ok(()))?;
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+    });
+    let Ok(version) = version else { anyhow::bail!("it is not a backup of this program") };
+    anyhow::ensure!(version <= SCHEMA_VERSION, "it was written by a newer version of this program");
+    Ok(())
+}
+
+/// Whether a server has this database open. Anything else that is wrong with it does not count.
+fn is_in_use(path: &Path) -> bool {
+    let attempt = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).and_then(|db| {
+        db.busy_timeout(Duration::from_millis(500))?;
+        db.execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; ROLLBACK;")
+    });
+    let code = attempt.err().and_then(|error| error.sqlite_error_code());
+    matches!(code, Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
 /// Keep other users of this computer out of the database, also when the folder is open to them.
 /// SQLite gives the files it puts next to it the same permissions.
 fn make_private(path: &Path) -> std::io::Result<()> {
@@ -329,8 +386,7 @@ fn make_private(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     for suffix in ["", "-wal", "-shm"] {
         use std::os::unix::fs::PermissionsExt;
-        let mut file = path.as_os_str().to_owned();
-        file.push(suffix);
+        let file = with_suffix(path, suffix);
         if let Ok(metadata) = std::fs::metadata(&file)
             && metadata.permissions().mode() & 0o077 != 0
         {

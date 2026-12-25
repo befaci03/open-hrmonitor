@@ -1,0 +1,66 @@
+# Working on the code
+
+## How it fits together
+
+```
+device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, widgets, plugin (/ws/live, /ws/widget)
+                         │
+                         └─────▶ db.rs (SQLite)
+```
+
+- **`crates/protocol`** has every message and the widget format. The server and the plugin share it.
+- **`hub.rs`** knows who is measuring, picks the active device and tells every viewer.
+- **A widget is a layout**: a canvas with elements. Default styles are turned into one on the server
+  (`Preset::layout`), so the two renderers only ever draw layouts: `web/assets/widget-view.js` in browsers
+  and `plugins/opendeck/src/render.rs` on keys.
+- **`web`** is plain JavaScript modules without a build step. Release builds embed it in the server.
+- **`android/core`** has the connection code that both Kotlin apps share.
+
+## Run it while you work
+
+```sh
+cargo run -p hrm-server -- --data-dir /tmp/hrm      # reads web/ from disk, just reload the page
+cargo run -p hrm-simulator -- --code 123456
+```
+
+A separate `--data-dir` keeps your own data out of it.
+
+## Test
+
+```sh
+ctest --preset default                               # everything
+cargo test --workspace                               # Rust
+cargo clippy --workspace --all-targets
+cargo fmt --all
+cd android && ./gradlew test                         # Kotlin
+```
+
+The tests in `crates/server/tests` start a real server and talk to it like a watch or a browser would.
+
+## Build options
+
+| `-D…` | |
+| --- | --- |
+| `HRM_BUILD_SERVER`, `_SIMULATOR`, `_OPENDECK`, `_ANDROID`, `_TIZEN` | `OFF` leaves that part out |
+| `HRM_OPENDECK_TARGETS` | Rust targets to pack into the plugin |
+| `HRM_TIZEN_PROFILE` | Certificate profile to sign the Tizen app with |
+
+The apps are signed with your local debug key unless these are set in the environment: `HRM_KEYSTORE`,
+`HRM_KEYSTORE_PASSWORD`, `HRM_KEY_ALIAS` and `HRM_KEY_PASSWORD`. Updates only install over an app with the
+same signature, so keep that key.
+
+## Add something
+
+**A movement** for animations: describe it in `web/assets/effects.json` and add its name to `Effect` in
+`crates/protocol/src/animation.rs`. Editor, browser and keys pick it up from there.
+
+**A Default style**: add it to `PresetStyle` and `Preset::layout` in `crates/protocol/src/widget.rs`, and
+to `STYLES` in `web/assets/widgets.js`.
+
+**An element**: add it to `ElementKind`, draw it in `widget-view.js` and `render.rs`, and list it in
+`KINDS`, `ADDABLE` and `#elementPanel` in `web/assets/canvas-editor.js`.
+
+**A device**: see [PROTOCOL.md](PROTOCOL.md).
+
+New fields in saved formats need a default, so that older widgets still load. If you change the tables,
+raise `SCHEMA_VERSION` in `db.rs`.

@@ -1,0 +1,69 @@
+# The dashboard
+
+## Live
+
+The number is your heart rate right now, the chart shows how it got there. Pick a time span from 5
+minutes to 7 days below it. On longer ones, the light band spans the lowest and highest reading around
+each point. Below are the lowest, average and highest value of the span, and the share of readings in
+each effort zone.
+
+The number turns pale when the last reading is older than 15 seconds.
+
+## Devices
+
+**Pair a device** shows a code that works once, for five minutes. Click a name to change it.
+**Remove** locks the device out and deletes its history.
+
+When several devices measure at once, the one that started keeps the screen until it has been quiet for
+10 seconds. Choose a **Preferred device** in the settings to let that one win whenever it measures. A
+widget can also be tied to a single device under **Show readings from**, for example when two people
+share a stream.
+
+## Widgets
+
+See [WIDGETS.md](WIDGETS.md).
+
+## Settings
+
+### Effort zones
+
+Zones start at a percentage of your maximum heart rate. They set the colors and names everywhere.
+
+| Zone | Starts at | With a maximum of 190 |
+| --- | --- | --- |
+| 1, Warm-up | | below 114 BPM |
+| 2, Light | 60 % | 114 BPM |
+| 3, Moderate | 70 % | 133 BPM |
+| 4, Hard | 80 % | 152 BPM |
+| 5, Maximum | 90 % | 171 BPM |
+
+The common estimate for the maximum is 220 minus your age. If you know better, enter that.
+
+### Display
+
+**Smoothing** shows the average of the last few readings, which calms down a jumpy sensor. The history
+and the lowest, average and highest value are not smoothed.
+
+### Alerts
+
+Below or above these limits, the dashboard shows a message and can play a sound, the texts of widgets
+blink, and Stream Deck keys flash. Widgets with code get a class to react to instead. This is for fun and does not replace a medical device.
+
+### History
+
+- **Record readings** off: they are shown live and then forgotten.
+- **Keep readings for (days)**: older ones are deleted within the hour. 0 keeps them forever.
+- **Download as CSV** has one line per reading: time in UTC, number and kind of the device, and BPM.
+
+At one reading per second, a full day takes about 86,000 rows. That is fine: charts stay quick even over
+30 days.
+
+### Account
+
+Changing your password signs out all other browsers. **Sign out other browsers** does the same without
+a new password. You stay signed in for 30 days.
+
+## What a session is
+
+`min`, `avg` and `max` in widgets belong to the current session. A new one starts when nothing was
+measured for five minutes, or when the server restarts.

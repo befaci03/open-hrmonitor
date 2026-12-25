@@ -91,7 +91,6 @@ your network needs that door open.
 - Open `http://<address>:7373` in the browser of your phone. If that fails too, it is the firewall of
   the computer: allow TCP port 7373.
 - The server has to listen on the network. `--bind 127.0.0.1:7373` keeps everyone else out.
-
 - Type `http://` in front if your computer has a name like `pc.example.com` and no HTTPS. Without it, the
   app insists on encryption for anything that looks like the internet.
 

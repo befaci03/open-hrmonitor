@@ -38,5 +38,15 @@ Widgets treat readings older than 15 seconds as offline. To show them anyway, ra
 
 ## Bluetooth sensors
 
-Put the sensor on, pick **Bluetooth heart rate sensor** and tap **Start sharing**. Any sensor with the
+Straps usually stay asleep until they are worn with damp electrodes. Put the sensor on, pick **Bluetooth heart rate sensor** and tap **Start sharing**. Any sensor with the
 standard Bluetooth heart rate service works. If several are nearby, the strongest signal wins.
+
+## If something does not work
+
+- **"No answer" from the server**: open its address in the browser of the phone. See
+  [Devices](../../docs/TROUBLESHOOTING.md#devices).
+- **The sensor is not found**: many straps talk to one app at a time, so close the others. The phone needs
+  Bluetooth on, and up to Android 11 also location.
+- **Nothing arrives from Samsung Health**: check in Health Connect that Samsung Health may **write** and HR
+  Monitor may **read** your heart rate.
+- **It stops in the background**: exclude HR Monitor from battery optimization in the Android settings.

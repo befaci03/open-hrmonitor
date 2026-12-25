@@ -5,8 +5,11 @@ Shows your heart rate on the keys and dials of a Stream Deck, with
 
 ## Install
 
-[Build the project](../../README.md#build), then in OpenDeck open **Plugins**, choose to install from a
-file and pick `build/dist/open-hrmonitor.streamDeckPlugin`.
+[Build the project](../../README.md#build), then in OpenDeck open **Plugins**, choose **Install from file**
+and pick `build/dist/open-hrmonitor.streamDeckPlugin`. Do the same to update it.
+
+You can also unpack that file, which is a zip archive, into the plugin folder and restart OpenDeck. On
+Linux the folder is `~/.config/opendeck/plugins`.
 
 ## Set up
 
@@ -28,6 +31,8 @@ Made for small keys, independent of how the widget looks.
 | When offline | Dashes, the last reading, or your own message, after a delay you choose |
 | When pressed | Show the next value, open the widget, the dashboard or a link, or nothing |
 
+On a Stream Deck +, the action also works on the dials. Turn one to go through the values.
+
 ## Web widget
 
 Mirrors a widget from the dashboard, so changes there show up here right away. Choose to show all of
@@ -38,6 +43,16 @@ Keys are drawn by the plugin and not by a browser, so:
 - Widgets written with code show their **Default** look.
 - Uploaded pictures work, but GIFs stand still. Pictures from a link are left out.
 - Motion runs at up to 10 pictures per second.
+
+## If something does not work
+
+- **The actions are missing**: restart OpenDeck.
+- **The key only shows dashes**: nobody is measuring, or the link is wrong. Select the key: its settings
+  say at the top whether the plugin is connected.
+- **It worked until you created new links**: paste the new one into **Widget link, all keys**.
+- **OpenDeck runs on another computer**: `localhost` in the link has to be the address of the server.
+- **Something else**: the log of the plugin is in the log folder, which you can open in the settings of
+  OpenDeck. On Linux, that is `~/.local/share/opendeck/logs/plugins`. Remove links before you share it.
 
 ## Other platforms
 

@@ -25,6 +25,17 @@ Tizen watch ──┘              (Rust)    └─ OpenDeck / Stream Deck keys
 A Galaxy Fit cannot run apps and does not hand out live readings, so its heart rate only shows up
 after Samsung Health synced it. That is enough for a history, but not for a live overlay.
 
+## Guides
+
+| | |
+| --- | --- |
+| **Install on** | [Galaxy Watch and Wear OS](android/wear/README.md), [Android phone](android/mobile/README.md), [older Galaxy watches](tizen/README.md), [OpenDeck](plugins/opendeck/README.md) |
+| **Design** | [Widgets, with recipes to copy](docs/WIDGETS.md) |
+| **Connect** | [Streamer.bot, Home Assistant and scripts](docs/INTEGRATIONS.md) |
+| **Run** | [Server, autostart, backups, remote access](docs/SERVER.md) and [the dashboard](docs/DASHBOARD.md) |
+| **Fix** | [If something does not work](docs/TROUBLESHOOTING.md) |
+| **Build on it** | [Working on the code](docs/DEVELOPMENT.md), [protocol](docs/PROTOCOL.md), [ideas](docs/IDEAS.md) |
+
 ## Get started
 
 1. **Build** (see [below](#build)), then start the server:
@@ -48,17 +59,17 @@ build/dist/hrm-simulator --code 123456    # the code from "Pair a device"
 
 Each widget is made in one of three modes. You can switch at any time.
 
-- **Default**: pick a style, colors, a font size, a heart and its animations.
+- **Default**: pick a style, size and colors, a heart and its animations.
 - **Custom**: a visual editor. Drag, resize and rotate texts, hearts, shapes, pictures, gauges and
   charts, and drag the edges of the canvas to change the size of the widget.
 - **Custom with code**: your own HTML, CSS and JavaScript, in a sandbox. See
-  [Widgets with code](docs/WIDGETS.md#widgets-with-code).
+  [Custom with code](docs/WIDGETS.md#custom-with-code).
 
 ![The visual editor](docs/images/editor.png)
 
 Hearts can be your own picture (PNG, JPEG, JPEG XL, WebP, AVIF, SVG or GIF) and can be animated by
-your heart rate, by stages you define, at a fixed speed, or by other apps such as Streamer.bot. All
-of that is explained in [docs/WIDGETS.md](docs/WIDGETS.md).
+your heart rate, by stages you define, at a fixed speed, or by [other apps](docs/INTEGRATIONS.md) such
+as Streamer.bot. [docs/WIDGETS.md](docs/WIDGETS.md) explains all of it and has recipes to copy.
 
 A widget link lets anyone who has it read your current heart rate, so keep it off your stream. If it
 leaks, **Create new links** makes the old ones useless.
@@ -98,47 +109,14 @@ reload. Single parts can be switched off with `-DHRM_BUILD_SERVER=OFF`, and like
 > `HRM_KEY_ALIAS` and `HRM_KEY_PASSWORD` are set. Updates only install over an app signed with the
 > same key.
 
-## Server options
+## Run it every day
 
-| Option | Environment | |
-| --- | --- | --- |
-| `--bind` | `HRM_BIND` | Address, IP or port to listen on, `0.0.0.0:7373` by default |
-| `--data-dir` | `HRM_DATA_DIR` | Where the database lives |
-| `--behind-proxy` | `HRM_BEHIND_PROXY` | Trust an HTTPS reverse proxy that runs in a container or on another computer |
-| `--allow-public-http` | `HRM_ALLOW_PUBLIC_HTTP` | Answer the internet without HTTPS. Better not. |
-| `--no-mdns` | `HRM_NO_MDNS` | Do not announce the server on the network |
+Lost your password? `hrmonitor reset-account`. Want a copy of everything? `hrmonitor backup copy.db`, and
+`hrmonitor restore copy.db` brings it back.
 
-Lost your password? Run `hrmonitor reset-account`, then start the server again for a new setup link.
-Devices, widgets and history are kept.
-
-`hrmonitor backup copy.db` saves everything into one file, also while the server runs. Keep it private:
-it holds your readings and widget links.
-
-If the watch does not find the server, allow TCP port 7373 (and UDP 5353 for automatic discovery) in
-the firewall of your computer.
-
-### Using it away from home
-
-On your own network, traffic is plain HTTP. That is fine at home, but not on the internet, so the server
-**refuses visitors from the internet** that reach it directly, for example through a forwarded port.
-Use one of these instead:
-
-- **A VPN** such as WireGuard or Tailscale. Nothing to set up here, just use the address of your computer
-  inside the VPN.
-- **A reverse proxy or tunnel with HTTPS** on the same computer. With Caddy:
-
-  ```
-  hr.example.com {
-      reverse_proxy 127.0.0.1:7373
-  }
-  ```
-
-  Start the server with `--bind 127.0.0.1:7373`, so that the proxy is the only way in. Then type
-  `hr.example.com` as the server address on your devices.
-
-If the proxy runs in a container or on another computer, add `--behind-proxy`. Proxies other than Caddy
-may need to be told to pass on the `Host` header and to set `X-Forwarded-For` and `X-Forwarded-Proto`.
-If something about this looks wrong, the dashboard tells you.
+[docs/SERVER.md](docs/SERVER.md) explains all options, how to start the server by itself, how to update,
+and how to **use it away from home**. Do not just forward a port: the server refuses visitors from the
+internet without HTTPS, and tells you what to do instead.
 
 ## Security
 
@@ -167,7 +145,7 @@ Found a hole? Please report it privately through the **Security** tab of the rep
 | `tizen` | App for older Galaxy watches |
 | `plugins/opendeck` | OpenDeck plugin |
 
-Want to connect something else? [docs/PROTOCOL.md](docs/PROTOCOL.md) describes all messages.
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how it fits together and where to add things.
 
 ## Not a medical device
 
