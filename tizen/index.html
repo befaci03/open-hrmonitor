@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, user-scalable=no">
+    <title>HR Monitor</title>
+    <link rel="stylesheet" href="css/style.css">
+  </head>
+  <body>
+    <section id="main" class="screen">
+      <p id="status" aria-live="polite"></p>
+      <p class="reading"><strong id="bpm">--</strong> <span>BPM</span></p>
+      <button id="toggle" class="primary" type="button"></button>
+      <button id="open-settings" class="quiet" type="button">Settings</button>
+    </section>
+
+    <section id="pairing" class="screen scroll" hidden>
+      <h1>Pair</h1>
+      <p>Open Devices on your dashboard and tap Pair a device.</p>
+      <input id="code" type="tel" maxlength="6" placeholder="6-digit code" aria-label="6-digit code">
+      <input id="server" type="url" placeholder="192.168.1.20" aria-label="Server address">
+      <p id="message" aria-live="polite">The address is shown on the Devices page.</p>
+      <button id="pair" class="primary" type="button">Pair</button>
+    </section>
+
+    <section id="settings" class="screen scroll" hidden>
+      <h1>Settings</h1>
+      <button id="interval" type="button"></button>
+      <button id="auto-start" type="button" role="switch"></button>
+      <button id="screen-on" type="button" role="switch"></button>
+      <p id="paired-with"></p>
+      <button id="pair-again" type="button">Pair again</button>
+    </section>
+
+    <script src="js/connection.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>

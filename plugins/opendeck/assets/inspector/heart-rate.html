@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Heart rate</title>
+    <link rel="stylesheet" href="inspector.css">
+  </head>
+  <body>
+    <form>
+      <p id="status" role="status">Connecting to the plugin.</p>
+      <label>Widget link, all keys <input name="shared_link" data-global data-key="link" placeholder="http://localhost:7373/w/..." spellcheck="false"></label>
+      <label>This key only <input name="link" placeholder="Same as all keys" spellcheck="false"></label>
+
+      <h2>Look</h2>
+      <label>Style
+        <select name="face">
+          <option value="heart">Beating heart</option>
+          <option value="number">Number only</option>
+          <option value="ring">Ring gauge</option>
+          <option value="trace">Line chart</option>
+          <option value="bar">Bar gauge</option>
+          <option value="zones">Effort zones</option>
+        </select>
+      </label>
+      <label>Value
+        <select name="shown">
+          <option value="bpm">Heart rate now</option>
+          <option value="min">Lowest this session</option>
+          <option value="avg">Average this session</option>
+          <option value="max">Highest this session</option>
+          <option value="percent">Percent of maximum</option>
+          <option value="zone">Effort zone</option>
+        </select>
+      </label>
+      <label>Show a label <input name="show_label" type="checkbox" checked></label>
+      <label data-when="show_label=true">Label <input name="label" maxlength="40" placeholder="Automatic"></label>
+      <label data-when="face=trace">Time span (seconds) <input name="trace_seconds" type="number" min="5" max="300" value="60"></label>
+      <label data-when="face=ring|bar">Gauge starts at <input name="gauge_min" type="number" min="0" max="240" value="40"></label>
+      <label data-when="face=ring|bar">Gauge ends at <input name="gauge_max" type="number" min="0" max="250" value="0" title="0 stands for your maximum heart rate"></label>
+      <p data-when="face=ring|bar">An end of 0 stands for your maximum heart rate.</p>
+
+      <h2>Colors</h2>
+      <label>Background <input name="background_color" type="color" value="#1d1722"></label>
+      <label>Text <input name="text_color" type="color" value="#ffffff"></label>
+      <label>Accent <input name="accent_color" type="color" value="#e8344e"></label>
+      <label>Zone color as accent <input name="zone_accent" type="checkbox" checked></label>
+      <label>Zone color as background <input name="zone_background" type="checkbox"></label>
+
+      <h2>Text and lines</h2>
+      <label>Number size <input name="number_size" type="range" min="40" max="200" value="100"></label>
+      <label>Number weight <input name="weight" type="range" min="100" max="900" step="10" value="800"></label>
+      <label>Number width <input name="stretch" type="range" min="62" max="125" value="75"></label>
+      <label data-when="show_label=true">Label size <input name="label_size" type="range" min="50" max="200" value="100"></label>
+      <label data-when="face=ring|trace|bar|zones">Thickness <input name="thickness" type="range" min="30" max="300" value="100"></label>
+
+      <h2>Motion and alerts</h2>
+      <label data-when="face=heart">Beat with my heart <input name="animate" type="checkbox" checked></label>
+      <label>Flash on alerts <input name="flash_alerts" type="checkbox" checked></label>
+      <label data-when="flash_alerts=true">Alert below (BPM) <input name="alert_low" type="number" min="0" max="250" value="0"></label>
+      <label data-when="flash_alerts=true">Alert above (BPM) <input name="alert_high" type="number" min="0" max="250" value="0"></label>
+      <p data-when="flash_alerts=true">Leave both at 0 to use the alerts from your dashboard.</p>
+
+      <h2>When offline</h2>
+      <label>Show
+        <select name="offline">
+          <option value="dashes">Dashes</option>
+          <option value="last_reading">The last reading</option>
+          <option value="text">A message</option>
+          <option value="blank">Nothing</option>
+        </select>
+      </label>
+      <label data-when="offline=text">Message <input name="offline_text" maxlength="60" value="Offline"></label>
+      <label>Offline after (seconds) <input name="stale_after_s" type="number" min="0" max="86400" value="0"></label>
+      <p>0 uses the delay set for the widget.</p>
+
+      <h2>When pressed</h2>
+      <label>Do this
+        <select name="press">
+          <option value="nothing">Nothing</option>
+          <option value="next_value">Show the next value</option>
+          <option value="open_dashboard">Open the dashboard</option>
+          <option value="open_widget">Open the widget</option>
+          <option value="open_link">Open a link</option>
+        </select>
+      </label>
+      <label data-when="press=open_link">Link <input name="press_link" type="url" placeholder="https://" pattern="https?://.+"></label>
+    </form>
+    <script src="inspector.js"></script>
+  </body>
+</html>

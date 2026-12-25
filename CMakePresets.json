@@ -1,0 +1,35 @@
+{
+  "version": 5,
+  "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Everything this machine can build",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build"
+    },
+    {
+      "name": "desktop",
+      "inherits": "default",
+      "displayName": "Server and OpenDeck plugin only",
+      "binaryDir": "${sourceDir}/build-desktop",
+      "cacheVariables": { "HRM_BUILD_ANDROID": "OFF", "HRM_BUILD_TIZEN": "OFF" }
+    },
+    {
+      "name": "debug",
+      "inherits": "desktop",
+      "displayName": "Debug build that reads web/ from disk",
+      "binaryDir": "${sourceDir}/build-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "default", "configurePreset": "default" },
+    { "name": "desktop", "configurePreset": "desktop" },
+    { "name": "debug", "configurePreset": "debug" }
+  ],
+  "testPresets": [
+    { "name": "default", "configurePreset": "default", "output": { "outputOnFailure": true } },
+    { "name": "desktop", "configurePreset": "desktop", "output": { "outputOnFailure": true } }
+  ]
+}

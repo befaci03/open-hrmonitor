@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingLeft="22dp"
+        android:paddingTop="30dp"
+        android:paddingRight="22dp"
+        android:paddingBottom="52dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/settings"
+            android:textColor="@android:color/white"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Button android:id="@+id/interval" style="@style/Pill" />
+        <Switch android:id="@+id/auto_start" style="@style/Pill" android:text="@string/setting_auto_start" />
+        <Switch android:id="@+id/screen_on" style="@style/Pill" android:text="@string/setting_screen_on" />
+        <Switch android:id="@+id/off_wrist" style="@style/Pill" android:text="@string/setting_off_wrist" />
+        <Switch android:id="@+id/wifi" style="@style/Pill" android:text="@string/setting_wifi" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/setting_wifi_hint"
+            android:textColor="@color/soft"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/server"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:textColor="@color/soft"
+            android:textSize="13sp" />
+
+        <Button android:id="@+id/pair" style="@style/Pill" android:text="@string/setting_pair_again" />
+    </LinearLayout>
+</ScrollView>

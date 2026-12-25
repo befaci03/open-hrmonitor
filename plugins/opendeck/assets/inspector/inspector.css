@@ -1,0 +1,90 @@
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  padding: 12px;
+  color: #e6e6e6;
+  background: #2d2d2d;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+form {
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+}
+
+h2 {
+  margin: 14px 0 2px;
+  font-size: 14px;
+}
+
+label {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+input:not([type="checkbox"], [type="color"]),
+select {
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  color: inherit;
+  background: #1f1f1f;
+  font: inherit;
+}
+
+input[type="checkbox"] {
+  justify-self: start;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: #e8344e;
+}
+
+input[type="range"] {
+  padding: 0;
+  accent-color: #e8344e;
+}
+
+input:invalid {
+  border-color: #ff6579;
+}
+
+:focus-visible {
+  outline: 2px solid #8fa8ff;
+}
+
+p {
+  margin: 0;
+  color: #b4b4b4;
+}
+
+#status {
+  padding: 7px 10px;
+  border-radius: 4px;
+  color: #fff;
+  background: #454545;
+}
+
+#status[data-status="online"] {
+  background: #14614a;
+}
+
+#status:is([data-status="unreachable"], [data-status="refused"], [data-status="invalid"]) {
+  background: #96182f;
+}

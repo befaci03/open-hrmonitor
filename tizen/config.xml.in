@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://github.com/befaci03/open-hrmonitor" version="@PROJECT_VERSION@" viewmodes="maximized">
+    <access origin="*" subdomains="true"/>
+    <tizen:application id="hrmonBFC03.monitor" package="hrmonBFC03" required_version="2.3.1"/>
+    <author href="https://github.com/befaci03">Befaci</author>
+    <content src="index.html"/>
+    <feature name="http://tizen.org/feature/screen.size.all"/>
+    <feature name="http://tizen.org/feature/sensor.heart_rate_monitor"/>
+    <icon src="icon.png"/>
+    <name>HR Monitor</name>
+    <tizen:privilege name="http://tizen.org/privilege/healthinfo"/>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/power"/>
+    <tizen:profile name="wearable"/>
+    <!-- Keep measuring and sending while the screen is off or another app is open. -->
+    <tizen:setting background-support="enable" encryption="disable" hwkey-event="enable"/>
+</widget>

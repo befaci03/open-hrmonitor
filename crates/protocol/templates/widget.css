@@ -1,0 +1,28 @@
+/* Set for you on the page: --zone-color, --beat (seconds per beat) and --bpm.
+   The body gets the classes zone-1 to zone-5, offline, alert-low and alert-high. */
+.card {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 16px 28px;
+  border-radius: 20px;
+  color: white;
+  background: rgb(0 0 0 / 55%);
+  font: 600 28px Archivo, sans-serif;
+}
+.card strong {
+  font-size: 88px;
+  line-height: 1;
+}
+.heart {
+  color: var(--zone-color);
+  font-size: 56px;
+  animation: beat var(--beat) infinite;
+}
+.offline {
+  opacity: 0;
+}
+@keyframes beat {
+  15% { transform: scale(1.18); }
+  40% { transform: none; }
+}

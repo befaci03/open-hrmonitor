@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HR Monitor</string>
+    <string name="unit">BPM</string>
+    <string name="no_reading">--</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="settings">Settings</string>
+    <string name="pair">Pair</string>
+
+    <string name="status_not_paired">Not paired yet</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_live">Live</string>
+    <string name="status_offline">Server not reachable</string>
+    <string name="status_unpaired">Removed from the server</string>
+    <string name="status_searching">Looking for a pulse</string>
+    <string name="status_off_wrist">Not on your wrist</string>
+    <string name="status_no_sensor">This watch has no heart rate sensor</string>
+    <string name="status_no_permission">Allow access to sensors in the watch settings</string>
+
+    <string name="pair_title">Pair</string>
+    <string name="pair_help">Open Devices on your dashboard and tap Pair a device.</string>
+    <string name="pair_server">Server address</string>
+    <string name="pair_code">6-digit code</string>
+    <string name="pair_searching">Searching your Wi-Fi for the server. You can also type its address.</string>
+    <string name="pair_found">Found your server.</string>
+    <string name="pair_working">Pairing</string>
+    <string name="pair_bad_address">Check the server address.</string>
+    <string name="pair_bad_code">Enter all 6 digits.</string>
+    <string name="pair_wrong_code">Wrong or expired code. Get a new one from the dashboard.</string>
+    <string name="pair_unreachable">No answer from that address. Is the watch on the same network?</string>
+
+    <string name="setting_interval">Send every %1$d s</string>
+    <string name="setting_auto_start">Start when opened</string>
+    <string name="setting_screen_on">Keep screen on</string>
+    <string name="setting_off_wrist">Pause when taken off</string>
+    <string name="setting_wifi">Use Wi-Fi directly</string>
+    <string name="setting_wifi_hint">Faster than going through the phone, but uses more battery.</string>
+    <string name="setting_paired_with">Paired with %1$s</string>
+    <string name="setting_pair_again">Pair again</string>
+
+    <string name="notification_channel">Heart rate sharing</string>
+    <string name="notification_title">Sharing your heart rate</string>
+</resources>

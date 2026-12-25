@@ -1,0 +1,500 @@
+//! Runs the real server on a random port and talks to it like browsers and watches do.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use hrm_server::db::Db;
+use hrm_server::{AppState, router};
+use reqwest::{Client, Method, Response, StatusCode};
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{self, Message};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+const PASSWORD: &str = "correct horse battery";
+
+struct Server {
+    address: SocketAddr,
+    state: AppState,
+    client: Client,
+    cookie: Option<String>,
+    _dir: tempfile::TempDir,
+}
+
+struct Socket(WebSocketStream<MaybeTlsStream<TcpStream>>);
+
+impl Socket {
+    async fn send(&mut self, message: Value) {
+        self.0.send(Message::text(message.to_string())).await.unwrap();
+    }
+
+    /// Next JSON message, or `None` once the server hangs up.
+    async fn next(&mut self) -> Option<Value> {
+        loop {
+            let message = tokio::time::timeout(Duration::from_secs(5), self.0.next()).await.expect("no answer");
+            match message?.ok()? {
+                Message::Text(text) => return Some(serde_json::from_str(&text).unwrap()),
+                Message::Close(_) => return None,
+                _ => {}
+            }
+        }
+    }
+
+    async fn next_of(&mut self, kind: &str) -> Value {
+        loop {
+            let message = self.next().await.unwrap_or_else(|| panic!("closed before {kind}"));
+            if message["type"] == kind {
+                return message;
+            }
+        }
+    }
+}
+
+impl Server {
+    /// A fresh server without an account.
+    async fn blank() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(Db::open(&dir.path().join("test.db")).unwrap(), false).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let service = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+        Self { address, state, client: Client::new(), cookie: None, _dir: dir }
+    }
+
+    /// A server with an account, signed in.
+    async fn ready() -> Self {
+        let mut server = Self::blank().await;
+        let token = server.state.setup_token().unwrap();
+        let body = json!({ "token": token, "username": "yuki", "password": PASSWORD });
+        let response = server.call(Method::POST, "/api/setup", body).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        server.cookie = Some(session_cookie(&response));
+        server
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://{}{path}", self.address)
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Value) -> Response {
+        let mut request = self.client.request(method, self.url(path));
+        if !body.is_null() {
+            request = request.json(&body);
+        }
+        if let Some(cookie) = &self.cookie {
+            request = request.header("cookie", cookie);
+        }
+        request.send().await.unwrap()
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        self.call(Method::GET, path, Value::Null).await.json().await.unwrap()
+    }
+
+    async fn connect(&self, path: &str) -> Socket {
+        Socket(connect_async(format!("ws://{}{path}", self.address)).await.unwrap().0)
+    }
+
+    async fn dashboard(&self, cookie: Option<&str>, origin: Option<String>) -> Result<Socket, StatusCode> {
+        let mut request = format!("ws://{}/ws/live", self.address).into_client_request().unwrap();
+        if let Some(cookie) = cookie {
+            request.headers_mut().insert("cookie", cookie.parse().unwrap());
+        }
+        if let Some(origin) = origin {
+            request.headers_mut().insert("origin", origin.parse().unwrap());
+        }
+        match connect_async(request).await {
+            Ok((socket, _)) => Ok(Socket(socket)),
+            Err(tungstenite::Error::Http(response)) => Err(response.status()),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// Pair a device and return its open connection, ID and token.
+    async fn pair(&self) -> (Socket, i64, String) {
+        let pairing: Value = self.call(Method::POST, "/api/pairing", Value::Null).await.json().await.unwrap();
+        let mut socket = self.connect("/ws/device").await;
+        socket.send(json!({ "type": "pair", "code": pairing["code"], "name": "Watch", "kind": "wear_os" })).await;
+        let paired = socket.next_of("paired").await;
+        (socket, paired["device_id"].as_i64().unwrap(), paired["token"].as_str().unwrap().into())
+    }
+
+    async fn create_widget(&self, body: Value) -> Value {
+        let response = self.call(Method::POST, "/api/widgets", body).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        response.json().await.unwrap()
+    }
+
+    async fn open_widget(&self, widget: &Value) -> Socket {
+        let mut socket = self.connect("/ws/widget").await;
+        socket.send(json!({ "type": "auth", "token": widget["token"] })).await;
+        socket
+    }
+}
+
+fn session_cookie(response: &Response) -> String {
+    let header = response.headers()["set-cookie"].to_str().unwrap();
+    assert!(header.contains("HttpOnly") && header.contains("SameSite=Strict"), "{header}");
+    header.split(';').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn setup_needs_the_console_token_and_works_once() {
+    let server = Server::blank().await;
+    assert_eq!(server.get("/api/status").await["setup_required"], true);
+
+    let body = |token: &str| json!({ "token": token, "username": "yuki", "password": PASSWORD });
+    let guess = server.call(Method::POST, "/api/setup", body("guess")).await;
+    assert_eq!(guess.status(), StatusCode::FORBIDDEN);
+
+    let token = server.state.setup_token().unwrap();
+    assert_eq!(server.call(Method::POST, "/api/setup", body(&token)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(server.call(Method::POST, "/api/setup", body(&token)).await.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn private_endpoints_refuse_strangers() {
+    let mut server = Server::ready().await;
+    let endpoints = [
+        (Method::GET, "/api/settings"),
+        (Method::GET, "/api/devices"),
+        (Method::GET, "/api/widgets"),
+        (Method::GET, "/api/history"),
+        (Method::GET, "/api/export.csv"),
+        (Method::POST, "/api/pairing"),
+        (Method::DELETE, "/api/history"),
+        (Method::DELETE, "/api/devices/1"),
+        (Method::POST, "/api/widgets/1/rotate"),
+        (Method::POST, "/api/logout"),
+    ];
+    let cookie = server.cookie.take();
+    for (method, path) in endpoints.clone() {
+        let status = server.call(method, path, Value::Null).await.status();
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    server.cookie = Some("hrm_session=0000".into());
+    assert_eq!(server.call(Method::GET, "/api/devices", Value::Null).await.status(), StatusCode::UNAUTHORIZED);
+    server.cookie = cookie;
+    assert_eq!(server.call(Method::GET, "/api/devices", Value::Null).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn login_checks_the_password_and_limits_attempts() {
+    let mut server = Server::ready().await;
+    server.cookie = None;
+    let login = |password: &str| json!({ "username": "yuki", "password": password });
+
+    let good = server.call(Method::POST, "/api/login", login(PASSWORD)).await;
+    assert_eq!(good.status(), StatusCode::NO_CONTENT);
+
+    for _ in 0..10 {
+        let bad = server.call(Method::POST, "/api/login", login("wrong")).await;
+        assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+    }
+    let blocked = server.call(Method::POST, "/api/login", login(PASSWORD)).await;
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn other_websites_cannot_use_the_session() {
+    let server = Server::ready().await;
+    let cookie = server.cookie.as_deref();
+
+    let forged = server
+        .client
+        .delete(server.url("/api/history"))
+        .header("cookie", cookie.unwrap())
+        .header("origin", "http://127.0.0.1:1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged.status(), StatusCode::FORBIDDEN);
+
+    let ours = Some(format!("http://{}", server.address));
+    let evil = Some("https://evil.example".to_owned());
+    assert_eq!(server.dashboard(cookie, evil).await.err(), Some(StatusCode::FORBIDDEN));
+    assert_eq!(server.dashboard(cookie, None).await.err(), Some(StatusCode::FORBIDDEN));
+    assert_eq!(server.dashboard(None, ours.clone()).await.err(), Some(StatusCode::UNAUTHORIZED));
+    assert!(server.dashboard(cookie, ours).await.is_ok());
+}
+
+#[tokio::test]
+async fn signing_out_closes_open_dashboards() {
+    let server = Server::ready().await;
+    let origin = Some(format!("http://{}", server.address));
+    let mut dashboard = server.dashboard(server.cookie.as_deref(), origin).await.unwrap();
+    dashboard.next_of("idle").await;
+
+    server.call(Method::POST, "/api/logout", Value::Null).await;
+    assert_eq!(dashboard.next_of("error").await["code"], "unauthorized");
+    assert!(dashboard.next().await.is_none());
+}
+
+#[tokio::test]
+async fn changing_the_password_signs_out_other_browsers_only() {
+    let mut server = Server::ready().await;
+    let login = json!({ "username": "yuki", "password": PASSWORD });
+    let other = session_cookie(&server.call(Method::POST, "/api/login", login).await);
+
+    let wrong = json!({ "current": "wrong", "new": "another long one" });
+    assert_eq!(server.call(Method::POST, "/api/password", wrong).await.status(), StatusCode::BAD_REQUEST);
+    let right = json!({ "current": PASSWORD, "new": "another long one" });
+    assert_eq!(server.call(Method::POST, "/api/password", right).await.status(), StatusCode::NO_CONTENT);
+
+    assert_eq!(server.call(Method::GET, "/api/devices", Value::Null).await.status(), StatusCode::OK);
+    server.cookie = Some(other);
+    assert_eq!(server.call(Method::GET, "/api/devices", Value::Null).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_reading_travels_from_the_watch_to_the_widget() {
+    let server = Server::ready().await;
+    let (mut watch, device_id, _) = server.pair().await;
+    let widget = server.create_widget(json!({ "name": "Stream" })).await;
+    let mut viewer = server.open_widget(&widget).await;
+    assert!(!viewer.next_of("config").await["widget"]["layout"]["elements"].as_array().unwrap().is_empty());
+    viewer.next_of("idle").await;
+
+    watch.send(json!({ "type": "hr", "bpm": 0 })).await; // Still looking for a pulse.
+    watch.send(json!({ "type": "hr", "bpm": 142 })).await;
+    let reading = viewer.next_of("hr").await;
+    assert_eq!((&reading["bpm"], &reading["zone"]), (&json!(142), &json!(3)));
+    assert_eq!(reading["device_id"], device_id);
+
+    let token = widget["token"].as_str().unwrap();
+    let text = server.call(Method::GET, &format!("/w/{token}/bpm.txt"), Value::Null).await;
+    assert_eq!(text.text().await.unwrap(), "142");
+    assert_eq!(server.get("/api/history").await["max"], 142);
+
+    watch.send(json!({ "type": "idle" })).await;
+    viewer.next_of("idle").await;
+    assert_eq!(server.get(&format!("/w/{token}/bpm.json")).await["bpm"], Value::Null);
+}
+
+#[tokio::test]
+async fn history_can_be_resent_without_duplicates() {
+    let server = Server::ready().await;
+    let (mut phone, ..) = server.pair().await;
+    let now = hrm_server::now_ms();
+    let samples = json!([
+        { "ts": now - 60_000, "bpm": 80 },
+        { "ts": now - 30_000, "bpm": 90 },
+        { "ts": now + 3_600_000, "bpm": 100 },
+    ]);
+    for _ in 0..2 {
+        phone.send(json!({ "type": "history", "samples": samples })).await;
+        assert_eq!(phone.next_of("ack").await["accepted"], 2, "the future does not count");
+    }
+    let history = server.get("/api/history").await;
+    assert_eq!(history["zones"].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).sum::<i64>(), 2);
+
+    let csv = server.call(Method::GET, "/api/export.csv", Value::Null).await.text().await.unwrap();
+    assert_eq!(csv.lines().count(), 3, "{csv}");
+}
+
+#[tokio::test]
+async fn pairing_codes_are_single_use_and_tokens_can_be_revoked() {
+    let server = Server::ready().await;
+    let mut stranger = server.connect("/ws/device").await;
+    stranger.send(json!({ "type": "pair", "code": "000000", "name": "x", "kind": "other" })).await;
+    assert_eq!(stranger.next().await.unwrap()["code"], "bad_code");
+
+    let (mut watch, id, token) = server.pair().await;
+    let mut again = server.connect("/ws/device").await;
+    again.send(json!({ "type": "auth", "token": token })).await;
+    assert_eq!(again.next().await.unwrap()["type"], "ready");
+
+    server.call(Method::DELETE, &format!("/api/devices/{id}"), Value::Null).await;
+    assert_eq!(watch.next_of("error").await["code"], "unauthorized");
+    assert!(watch.next().await.is_none());
+
+    let mut late = server.connect("/ws/device").await;
+    late.send(json!({ "type": "auth", "token": token })).await;
+    assert_eq!(late.next().await.unwrap()["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn unauthenticated_devices_cannot_push_readings() {
+    let server = Server::ready().await;
+    let mut socket = server.connect("/ws/device").await;
+    socket.send(json!({ "type": "hr", "bpm": 90 })).await;
+    assert_eq!(socket.next().await.unwrap()["type"], "error");
+    assert!(socket.next().await.is_none());
+    assert!(server.state.hub.current(None).is_none());
+}
+
+#[tokio::test]
+async fn widget_links_cannot_do_more_than_watch() {
+    let mut server = Server::ready().await;
+    let widget = server.create_widget(json!({ "name": "Stream" })).await;
+    let token = widget["token"].as_str().unwrap();
+
+    let mut device = server.connect("/ws/device").await;
+    device.send(json!({ "type": "auth", "token": token })).await;
+    assert_eq!(device.next().await.unwrap()["code"], "unauthorized");
+
+    server.cookie = Some(format!("hrm_session={token}"));
+    assert_eq!(server.call(Method::GET, "/api/history", Value::Null).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn editing_updates_open_widgets_and_a_new_link_kills_the_old_one() {
+    let server = Server::ready().await;
+    let widget = server.create_widget(json!({ "name": "Stream" })).await;
+    let id = widget["id"].as_i64().unwrap();
+    let mut viewer = server.open_widget(&widget).await;
+    viewer.next_of("idle").await;
+
+    let edit = json!({ "name": "Stream", "config": { "mode": "code", "code": { "html": "<b>hi</b>" } } });
+    assert!(server.call(Method::PUT, &format!("/api/widgets/{id}"), edit).await.status().is_success());
+    assert_eq!(viewer.next_of("config").await["widget"]["code"]["html"], "<b>hi</b>");
+
+    server.call(Method::POST, &format!("/api/widgets/{id}/rotate"), Value::Null).await;
+    assert_eq!(viewer.next_of("error").await["code"], "unauthorized");
+    let old_link = format!("/w/{}/bpm.txt", widget["token"].as_str().unwrap());
+    assert_eq!(server.call(Method::GET, &old_link, Value::Null).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn settings_apply_to_open_widgets_right_away() {
+    let server = Server::ready().await;
+    let (mut watch, device_id, _) = server.pair().await;
+    let widget = server.create_widget(json!({ "name": "Stream", "device_id": device_id })).await;
+    let mut viewer = server.open_widget(&widget).await;
+    viewer.next_of("idle").await;
+    watch.send(json!({ "type": "hr", "bpm": 150 })).await;
+    assert_eq!(viewer.next_of("hr").await["alert"], Value::Null);
+
+    let mut settings = server.get("/api/settings").await;
+    settings["alert_high"] = json!(140);
+    settings["zones"]["max_hr"] = json!(150);
+    settings["preferred_device"] = json!(device_id);
+    assert!(server.call(Method::PUT, "/api/settings", settings.clone()).await.status().is_success());
+    let reading = viewer.next_of("hr").await;
+    assert_eq!((&reading["alert"], &reading["zone"]), (&json!("high"), &json!(5)));
+
+    settings["zones"]["colors"][0] = json!("red\"/><script>");
+    assert_eq!(server.call(Method::PUT, "/api/settings", settings).await.status(), StatusCode::BAD_REQUEST);
+
+    server.call(Method::DELETE, &format!("/api/devices/{device_id}"), Value::Null).await;
+    assert_eq!(server.get("/api/settings").await["preferred_device"], Value::Null);
+    assert_eq!(server.get("/api/widgets").await[0]["device_id"], Value::Null);
+}
+
+#[tokio::test]
+async fn hand_written_widgets_are_sandboxed() {
+    let server = Server::blank().await;
+    let frame = server.call(Method::GET, "/frame", Value::Null).await;
+    let policy = frame.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.starts_with("sandbox allow-scripts;"), "{policy}");
+    assert!(!policy.contains("allow-same-origin"));
+
+    let dashboard = server.call(Method::GET, "/", Value::Null).await;
+    let policy = dashboard.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.contains("frame-ancestors 'none'") && !policy.contains("unsafe-inline"), "{policy}");
+}
+
+impl Server {
+    async fn send_bytes(&self, method: Method, path: &str, bytes: &'static [u8]) -> Response {
+        let request = self.client.request(method, self.url(path)).body(bytes);
+        request.header("cookie", self.cookie.as_deref().unwrap_or_default()).send().await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn uploaded_pictures_show_up_in_widgets_and_on_keys() {
+    let mut server = Server::ready().await;
+    // JPEG XL comes out as PNG, because browsers in the wild cannot draw it.
+    let response = server.send_bytes(Method::POST, "/api/pictures", include_bytes!("data/heart.jxl")).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let url = response.json::<Value>().await.unwrap()["url"].as_str().unwrap().to_owned();
+    let shown = server.call(Method::GET, &url, Value::Null).await;
+    assert_eq!(shown.headers()["content-type"], "image/png");
+    let png = shown.bytes().await.unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+
+    let config = json!({ "preset": { "heart_image": url } });
+    let widget = server.create_widget(json!({ "name": "Stream", "config": config })).await;
+    let heart = |config: &Value| config["widget"]["layout"]["elements"][0]["url"].as_str().unwrap().to_owned();
+    let hello = json!({ "type": "auth", "token": widget["token"], "inline_pictures": true });
+
+    // Browsers get the link. Stream Deck keys get the still, once there is one.
+    assert_eq!(heart(&server.open_widget(&widget).await.next_of("config").await), url);
+    let mut key = server.connect("/ws/widget").await;
+    key.send(hello.clone()).await;
+    assert_eq!(heart(&key.next_of("config").await), "");
+    let still_path = format!("/api/pictures/{}/still", url.rsplit('/').next().unwrap());
+    let refused = server.send_bytes(Method::PUT, &still_path, b"<svg/>").await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let still = server.send_bytes(Method::PUT, &still_path, b"\x89PNG\r\n\x1a\nstill").await;
+    assert_eq!(still.status(), StatusCode::NO_CONTENT);
+    let mut key = server.connect("/ws/widget").await;
+    key.send(hello).await;
+    assert!(heart(&key.next_of("config").await).starts_with("data:image/png;base64,"));
+
+    server.cookie = None;
+    let stranger = server.send_bytes(Method::POST, "/api/pictures", b"GIF89a").await;
+    assert_eq!(stranger.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_uploaded_svg_cannot_act_as_a_page() {
+    let server = Server::ready().await;
+    let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>fetch('/api/devices')</script></svg>";
+    let url = server.send_bytes(Method::POST, "/api/pictures", svg).await.json::<Value>().await.unwrap();
+    let shown = server.call(Method::GET, url["url"].as_str().unwrap(), Value::Null).await;
+    let policy = shown.headers()["content-security-policy"].to_str().unwrap();
+    assert!(policy.starts_with("sandbox; default-src 'none'") && !policy.contains("allow-"), "{policy}");
+    assert_eq!(shown.headers()["x-content-type-options"], "nosniff");
+
+    let page = server.send_bytes(Method::POST, "/api/pictures", b"<!doctype html><script>1</script>").await;
+    assert_eq!(page.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn pictures_nobody_uses_are_cleaned_up() {
+    let server = Server::ready().await;
+    let mut urls = Vec::new();
+    for bytes in [&b"GIF89a one"[..], b"GIF89a two"] {
+        let answer = server.send_bytes(Method::POST, "/api/pictures", bytes).await.json::<Value>().await.unwrap();
+        urls.push(answer["url"].as_str().unwrap().to_owned());
+    }
+    let config = json!({ "layout": { "elements": [{ "kind": "heart", "url": urls[0] }] } });
+    server.create_widget(json!({ "name": "Stream", "config": config })).await;
+
+    let clean = async |later: i64| {
+        let now = hrm_server::now_ms() + later;
+        server.state.db.call(move |db| hrm_server::pictures::drop_unused(db, now)).await.unwrap()
+    };
+    assert_eq!(clean(0).await, 0, "fresh uploads may still be on their way into a widget");
+    assert_eq!(clean(25 * 3_600_000).await, 1);
+    assert_eq!(server.call(Method::GET, &urls[0], Value::Null).await.status(), StatusCode::OK);
+    assert_eq!(server.call(Method::GET, &urls[1], Value::Null).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn other_apps_can_trigger_animations_of_one_widget() {
+    let server = Server::ready().await;
+    let widget = server.create_widget(json!({ "name": "Stream" })).await;
+    let other = server.create_widget(json!({ "name": "Other" })).await;
+    let (mut viewer, mut bystander) = (server.open_widget(&widget).await, server.open_widget(&other).await);
+    viewer.next_of("idle").await;
+    bystander.next_of("idle").await;
+
+    let hook = widget["hook_token"].as_str().unwrap();
+    for method in [Method::GET, Method::POST] {
+        let answer = server.client.request(method, server.url(&format!("/hook/{hook}/New-Sub"))).send().await.unwrap();
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+        assert_eq!(viewer.next_of("event").await["name"], "new-sub");
+    }
+    let status = async |path: String| server.call(Method::GET, &path, Value::Null).await.status();
+    assert_eq!(status(format!("/hook/{hook}/no%20spaces")).await, StatusCode::BAD_REQUEST);
+    // The link shown in OBS must not be enough.
+    assert_eq!(status(format!("/hook/{}/x", widget["token"].as_str().unwrap())).await, StatusCode::NOT_FOUND);
+
+    server.call(Method::PUT, &format!("/api/widgets/{}", other["id"]), json!({ "name": "Other" })).await;
+    assert_eq!(bystander.next().await.unwrap()["type"], "config", "events of one widget reached another");
+}

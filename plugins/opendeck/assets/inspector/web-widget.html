@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Web widget</title>
+    <link rel="stylesheet" href="inspector.css">
+  </head>
+  <body>
+    <form>
+      <p id="status" role="status">Connecting to the plugin.</p>
+      <label>Widget link, all keys <input name="shared_link" data-global data-key="link" placeholder="http://localhost:7373/w/..." spellcheck="false"></label>
+      <label>This key only <input name="link" placeholder="Same as all keys" spellcheck="false"></label>
+
+      <h2>Look</h2>
+      <label>Size
+        <select name="fit">
+          <option value="contain">Show the whole widget</option>
+          <option value="cover">Fill the key and crop</option>
+        </select>
+      </label>
+      <label>Zoom <input name="zoom" type="range" min="50" max="300" value="100"></label>
+      <label>Background <input name="background_color" type="color" value="#1d1722"></label>
+      <label>Beat with my heart <input name="animate" type="checkbox" checked></label>
+      <p>Edit the design itself in the dashboard. Square canvases, such as 300 by 300, fit keys best. Widgets written with code show their Default look here.</p>
+
+      <h2>When pressed</h2>
+      <label>Do this
+        <select name="press">
+          <option value="nothing">Nothing</option>
+          <option value="open_dashboard">Open the dashboard</option>
+          <option value="open_widget">Open the widget</option>
+          <option value="open_link">Open a link</option>
+        </select>
+      </label>
+      <label data-when="press=open_link">Link <input name="press_link" type="url" placeholder="https://" pattern="https?://.+"></label>
+    </form>
+    <script src="inspector.js"></script>
+  </body>
+</html>

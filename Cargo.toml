@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/protocol", "crates/server", "crates/simulator", "plugins/opendeck"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/befaci03/open-hrmonitor"
+publish = false
+
+[workspace.dependencies]
+hrm-protocol = { path = "crates/protocol" }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = "0.28"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Password hashing is painfully slow without optimizations, which drags the tests down.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

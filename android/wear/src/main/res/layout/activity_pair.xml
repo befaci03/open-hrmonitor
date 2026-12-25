@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingLeft="26dp"
+        android:paddingTop="30dp"
+        android:paddingRight="26dp"
+        android:paddingBottom="52dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/pair_title"
+            android:textColor="@android:color/white"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/pair_help"
+            android:textColor="@color/soft"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/code"
+            style="@style/Pill"
+            android:gravity="center"
+            android:hint="@string/pair_code"
+            android:imeOptions="actionDone"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:maxLength="6"
+            android:textColorHint="@color/soft"
+            android:textSize="20sp" />
+
+        <EditText
+            android:id="@+id/server"
+            style="@style/Pill"
+            android:gravity="center"
+            android:hint="@string/pair_server"
+            android:imeOptions="actionDone"
+            android:importantForAutofill="no"
+            android:inputType="textUri"
+            android:maxLines="1"
+            android:textColorHint="@color/soft" />
+
+        <TextView
+            android:id="@+id/message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:accessibilityLiveRegion="polite"
+            android:gravity="center"
+            android:text="@string/pair_searching"
+            android:textColor="@color/soft"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/pair"
+            style="@style/Pill"
+            android:background="@drawable/pill_primary"
+            android:text="@string/pair"
+            android:textColor="#2A0A12"
+            android:textStyle="bold" />
+    </LinearLayout>
+</ScrollView>

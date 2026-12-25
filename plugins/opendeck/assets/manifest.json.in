@@ -1,0 +1,40 @@
+{
+  "Name": "Open HR Monitor",
+  "Description": "Your heart rate on your Stream Deck, live from your watch.",
+  "Author": "Befaci",
+  "Version": "@PROJECT_VERSION@",
+  "URL": "https://github.com/befaci03/open-hrmonitor",
+  "Category": "Open HR Monitor",
+  "CategoryIcon": "icons/heart",
+  "Icon": "icons/heart",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.4" },
+  "OS": [
+    { "Platform": "linux" },
+    { "Platform": "windows", "MinimumVersion": "10" },
+    { "Platform": "mac", "MinimumVersion": "11" }
+  ],
+  "CodePaths": {
+@HRM_CODE_PATHS@
+  },
+  "Actions": [
+    {
+      "UUID": "io.github.befaci03.hrmonitor.heartrate",
+      "Name": "Heart rate",
+      "Tooltip": "Your heart rate in a look made for keys, with plenty of options",
+      "Icon": "icons/heart",
+      "Controllers": ["Keypad", "Encoder"],
+      "States": [{ "Image": "icons/key", "ShowTitle": false }],
+      "PropertyInspectorPath": "inspector/heart-rate.html"
+    },
+    {
+      "UUID": "io.github.befaci03.hrmonitor.webwidget",
+      "Name": "Web widget",
+      "Tooltip": "Mirrors a widget you designed in the dashboard",
+      "Icon": "icons/widget",
+      "Controllers": ["Keypad", "Encoder"],
+      "States": [{ "Image": "icons/key", "ShowTitle": false }],
+      "PropertyInspectorPath": "inspector/web-widget.html"
+    }
+  ]
+}

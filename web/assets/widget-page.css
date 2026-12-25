@@ -1,0 +1,15 @@
+html,
+body,
+#widget {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.notice {
+  margin: 24px;
+  max-width: 40ch;
+  font: 500 18px/1.4 Archivo, sans-serif;
+}

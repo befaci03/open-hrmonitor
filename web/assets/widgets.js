@@ -1,0 +1,501 @@
+import { api } from "./api.js";
+import { CanvasEditor } from "./canvas-editor.js";
+import { confirmAction, debounce, field, guarded, h, segmented, select, toast } from "./dom.js";
+import { motionFields } from "./motion-fields.js";
+import { pictureFields } from "./pictures.js";
+import { WidgetView, zoneOf } from "./widget-view.js";
+
+const MODES = [
+  ["preset", "Default"],
+  ["custom", "Custom"],
+  ["code", "Custom with code"],
+];
+
+const STYLES = [
+  ["pulse", "Beating heart"],
+  ["minimal", "Number only"],
+  ["trace", "Line chart"],
+  ["ring", "Ring gauge"],
+  ["zones", "Effort zones"],
+  ["stats", "Low, average, high"],
+];
+
+const hookOf = (widget) => `${location.origin}/hook/${widget.hook_token}/`;
+const linkOf = (widget) => `${location.origin}/w/${widget.token}`;
+
+export function widgetsPage(main, context, [id], signal) {
+  const cleanups = [];
+  const show = guarded(async () => {
+    const widgets = await api.get("/widgets");
+    if (signal.aborted) return;
+    const widget = id && widgets.find((candidate) => candidate.id === Number(id));
+    if (widget) cleanups.push(editor(main, context, widget, signal));
+    else cleanups.push(...overview(main, context, widgets));
+  });
+  show();
+  return () => cleanups.forEach((cleanup) => cleanup());
+}
+
+function overview(main, context, widgets) {
+  const views = [];
+  const create = guarded(async () => {
+    const widget = await api.post("/widgets", { name: `Widget ${widgets.length + 1}`, device_id: null });
+    location.hash = `#/widgets/${widget.id}`;
+  });
+
+  main.append(
+    h(
+      "div",
+      { class: "page-head" },
+      h("h1", {}, "Widgets"),
+      h("button", { class: "button button-primary", onclick: create }, "New widget"),
+    ),
+    h("p", { class: "intro" }, "Show your heart rate in OBS, Streamlabs or any browser. Each widget has its own private link."),
+    h(
+      "ul",
+      { class: "cards" },
+      widgets.map((widget) => {
+        const stage = h("div", { class: "thumb backdrop-dark" });
+        const view = new WidgetView(stage);
+        views.push(() => view.destroy());
+        api.post("/widgets/preview", widget.config).then((resolved) => {
+          view.setWidget({ ...resolved, animate: false, stale_after_s: 86_400 });
+          feedSample(view, 128, context.settings.zones);
+        }).catch((error) => toast(error.message, "error"));
+        return h(
+          "li",
+          { class: "card widget-card" },
+          stage,
+          h("h2", {}, h("a", { href: `#/widgets/${widget.id}` }, widget.name)),
+          h("div", { class: "row" }, h("a", { class: "button", href: `#/widgets/${widget.id}` }, "Edit"), copyButton(() => linkOf(widget))),
+        );
+      }),
+      !widgets.length && h("li", { class: "empty" }, "No widgets yet. Create one and drop its link into OBS."),
+    ),
+  );
+  return views;
+}
+
+function copyButton(text) {
+  return h("button", {
+    type: "button",
+    class: "button",
+    onclick: guarded(async () => {
+      try {
+        await navigator.clipboard.writeText(text());
+      } catch {
+        // The clipboard API only exists on HTTPS and localhost; plain LAN addresses land here.
+        const area = h("textarea", { value: text() });
+        document.body.append(area);
+        area.select();
+        const copied = document.execCommand("copy");
+        area.remove();
+        if (!copied) throw new Error("Copying was blocked. Select the link and copy it by hand.");
+      }
+      toast("Link copied.");
+    }),
+  }, "Copy link");
+}
+
+/** Made-up readings around a chosen heart rate, so previews look alive without a watch. */
+function sampleReading(bpm, zones) {
+  return { bpm, percent: Math.round((bpm / zones.max_hr) * 100), zone: zoneOf(bpm, zones), alert: null, age_ms: 0, min: Math.max(25, bpm - 41), avg: Math.max(25, bpm - 14), max: bpm + 23 };
+}
+
+function feedSample(view, bpm, zones) {
+  view.setRecent(Array.from({ length: 120 }, (_, index) => {
+    const age = 119 - index;
+    const wobble = Math.sin(age / 6) * 9 + Math.sin(age / 2.3) * 3;
+    return { age_ms: age * 1000, bpm: Math.round(bpm + wobble) };
+  }));
+  view.setReading(sampleReading(bpm, zones));
+}
+
+function editor(main, context, widget, signal) {
+  const config = structuredClone(widget.config);
+  let saved = JSON.stringify([widget.name, widget.device_id, config]);
+  let resolved = null;
+  let canvasEditor = null;
+
+  // Preview
+
+  const stage = h("div", { class: "stage-view" });
+  const codeProblem = h("p", { class: "problem", role: "alert" });
+  const view = new WidgetView(stage, { onCodeError: (message) => {
+    codeProblem.textContent = `Your code reported: ${message}`;
+  } });
+  let previewBpm = 128;
+  let useLive = false;
+
+  const slider = h("input", { type: "range", min: 40, max: 220, value: previewBpm, "aria-label": "Sample heart rate" });
+  const sliderValue = h("output", {}, `${previewBpm} BPM`);
+  slider.addEventListener("input", () => {
+    previewBpm = Number(slider.value);
+    sliderValue.textContent = `${previewBpm} BPM`;
+    feed();
+  });
+  const live = h("input", { type: "checkbox" });
+  live.addEventListener("change", () => {
+    useLive = live.checked;
+    slider.disabled = useLive;
+    feed();
+  });
+
+  function feed() {
+    if (!useLive) return feedSample(view, previewBpm, context.settings.zones);
+    view.setRecent(context.recentPoints());
+    const reading = context.currentReading();
+    if (reading) view.setReading(reading);
+    else view.setIdle();
+  }
+  // Sample readings would go stale after a while, so keep them coming.
+  const clock = setInterval(() => !useLive && view.setReading(sampleReading(previewBpm, context.settings.zones)), 1000);
+  for (const type of ["hr", "idle"]) context.addEventListener(type, () => useLive && feed(), { signal });
+
+  let previewTicket = 0;
+  const refreshPreview = debounce(async () => {
+    const ticket = ++previewTicket;
+    try {
+      const answer = await api.post("/widgets/preview", config);
+      if (ticket !== previewTicket || signal.aborted) return;
+      codeProblem.textContent = "";
+      showResolved(answer);
+    } catch (error) {
+      codeProblem.textContent = error.message;
+    }
+  }, 120);
+
+  function showResolved(answer) {
+    const first = !resolved;
+    resolved = answer;
+    view.setWidget(resolved);
+    fitStage();
+    if (first) feed();
+  }
+
+  function fitStage() {
+    const { width, height } = config.mode === "code" ? config.code : resolved.layout;
+    frame.style.setProperty("--ratio", `${width} / ${height}`);
+    frame.style.setProperty("--ratio-number", width / height);
+    size.textContent = config.mode === "code"
+      ? `In OBS, set the browser source to ${width} × ${height}. Your code gets exactly that much room.`
+      : `In OBS, set the browser source to ${width} × ${height}, or any size with the same proportions.`;
+  }
+
+  /** The visual editor changes the layout constantly; draw it without asking the server. */
+  function layoutChanged(layout) {
+    config.layout = layout;
+    resolved = { ...resolved, layout, code: null };
+    view.setWidget(resolved);
+    fitStage();
+    markDirty();
+  }
+
+  // Header
+
+  const name = h("input", { class: "quiet-input title-input", value: widget.name, maxLength: 64, "aria-label": "Widget name" });
+  const saveButton = h("button", { class: "button button-primary", onclick: guarded(save) }, "Save");
+  const device = select(
+    [["", "Any device"], ...context.devices.map((item) => [item.id, item.name])],
+    widget.device_id ?? "",
+  );
+  name.addEventListener("input", markDirty);
+  device.addEventListener("change", markDirty);
+
+  const current = () => JSON.stringify([name.value, device.value ? Number(device.value) : null, config]);
+  const isDirty = () => current() !== saved;
+
+  function markDirty() {
+    saveButton.disabled = !isDirty();
+    saveButton.textContent = saveButton.disabled ? "Saved" : "Save";
+  }
+
+  async function save() {
+    const snapshot = current();
+    await api.put(`/widgets/${widget.id}`, { name: name.value, device_id: device.value ? Number(device.value) : null, config });
+    saved = snapshot;
+    markDirty();
+    toast("Saved. Open widgets are already up to date.");
+  }
+
+  function changed() {
+    markDirty();
+    refreshPreview();
+  }
+
+  // Modes
+
+  const panel = h("div", { class: "panel" });
+  const layers = h("div", { class: "layers" });
+  const frame = h("div", { class: "stage backdrop-dark" }, stage);
+  const size = h("p", { class: "hint" });
+
+  const backdrop = segmented("Backdrop", [["dark", "Dark"], ["light", "Light"], ["checks", "Transparent"]], "dark", (picked) => {
+    frame.className = `stage backdrop-${picked}`;
+  });
+
+  function setMode(mode) {
+    config.mode = mode;
+    canvasEditor?.destroy();
+    canvasEditor = null;
+    panel.replaceChildren();
+    layers.replaceChildren();
+    main.classList.toggle("is-custom", mode === "custom");
+    main.classList.toggle("is-code", mode === "code");
+    codeProblem.textContent = "";
+    if (mode === "preset") presetPanel();
+    else if (mode === "custom") {
+      canvasEditor = new CanvasEditor({ frame, panel, layers, layout: config.layout, onChange: layoutChanged, onTry });
+    } else codePanel();
+    changed();
+  }
+
+  function bind(target, key, input) {
+    const read = () => {
+      if (input.type === "checkbox") return input.checked;
+      return typeof target[key] === "number" ? Number(input.value) : input.value;
+    };
+    if (input.type === "checkbox") input.checked = target[key];
+    else input.value = target[key];
+    input.addEventListener("input", () => {
+      target[key] = read();
+      changed();
+    });
+    return input;
+  }
+
+  const onTry = (name) => view.trigger(name);
+  /** Width or height in pixels, where empty means automatic. */
+  function side(target, key, automatic) {
+    const input = h("input", { type: "number", min: 16, max: 3840, value: target[key] || "", placeholder: automatic ? "Auto" : "", required: !automatic });
+    input.addEventListener("input", () => {
+      if (!input.checkValidity()) return;
+      target[key] = Math.round(Number(input.value));
+      changed();
+    });
+    return input;
+  }
+  const sizeFields = (target, automatic) => h("div", { class: "pair-fields" }, field("Width", side(target, "width", automatic)), field("Height", side(target, "height", automatic)));
+
+  const color = (target, key) => bind(target, key, h("input", { type: "color" }));
+  const toggle = (target, key) => bind(target, key, h("input", { type: "checkbox" }));
+
+  function presetPanel() {
+    const { preset } = config;
+    const styles = h("div", { class: "style-picker", role: "group", "aria-label": "Look" });
+    const heartFields = h(
+      "div",
+      { class: "field-group" },
+      pictureFields({ label: "Your own heart picture", url: preset.heart_image, onPick: (url) => {
+        preset.heart_image = url;
+        changed();
+      } }),
+      motionFields({ animations: preset.heart_animations, onTry, onChange: (animations) => {
+        preset.heart_animations = animations;
+        changed();
+      } }),
+    );
+    const paint = () => {
+      heartFields.hidden = !["pulse", "stats"].includes(preset.style);
+      for (const button of styles.children) button.setAttribute("aria-pressed", String(button.dataset.value === preset.style));
+    };
+    for (const [key, label] of STYLES) {
+      styles.append(h("button", { type: "button", dataset: { value: key }, onclick: () => {
+        preset.style = key;
+        paint();
+        changed();
+      } }, label));
+    }
+    paint();
+
+    panel.append(
+      h("h2", {}, "Look"),
+      styles,
+      sizeFields(preset, true),
+      heartFields,
+      field("Label", bind(preset, "label", h("input", { maxLength: 32 })), "Leave empty to hide it."),
+      field("Text color", color(preset, "text_color")),
+      field("Accent color", color(preset, "accent_color")),
+      field("Accent follows the effort zone", toggle(preset, "zone_colors")),
+      field("Background color", color(preset, "background_color")),
+      field("Background opacity", bind(preset, "background_opacity", h("input", { type: "range", min: 0, max: 100 }))),
+      field("Shadow", toggle(preset, "shadow"), "Keeps the text readable over bright scenes."),
+      h("button", {
+        type: "button",
+        class: "button",
+        onclick: guarded(async () => {
+          const start = await api.post("/widgets/preview", config);
+          if (config.layout.elements.length && isLayoutTouched()) {
+            const sure = await confirmAction({
+              title: "Replace your custom design?",
+              body: "The Custom tab already holds a design. Starting from this look overwrites it.",
+              action: "Replace it",
+            });
+            if (!sure) return;
+          }
+          config.layout = start.layout;
+          modes.pick("custom");
+          setMode("custom");
+        }),
+      }, "Customize this look"),
+    );
+  }
+
+  /** Whether the custom layout is anything other than the untouched starting point. */
+  function isLayoutTouched() {
+    return JSON.stringify(config.layout) !== JSON.stringify(untouchedLayout);
+  }
+
+  function codePanel() {
+    const { code } = config;
+    const area = h("textarea", { class: "code", spellcheck: false, autocapitalize: "off", "aria-label": "Code" });
+    let tab = "html";
+    const open = (key) => {
+      tab = key;
+      area.value = code[key];
+      area.setAttribute("aria-label", `${key.toUpperCase()} code`);
+    };
+    area.addEventListener("input", () => {
+      code[tab] = area.value;
+      changed();
+    });
+    area.addEventListener("keydown", (event) => {
+      // Escape first, then Tab, still leaves the field for keyboard users.
+      if (event.key === "Escape") area.dataset.leave = "yes";
+      else if (event.key === "Tab" && !event.shiftKey && !area.dataset.leave) {
+        event.preventDefault();
+        area.setRangeText("  ", area.selectionStart, area.selectionEnd, "end");
+        area.dispatchEvent(new Event("input"));
+      } else delete area.dataset.leave;
+    });
+    open(tab);
+
+    panel.append(
+      h("h2", {}, "Code"),
+      segmented("File", [["html", "HTML"], ["css", "CSS"], ["js", "JavaScript"]], tab, open),
+      area,
+      codeProblem,
+      sizeFields(code, false),
+      h(
+        "details",
+        {},
+        h("summary", {}, "What your code can use"),
+        h("dl", { class: "reference" }, [
+          ['data-hrm="bpm"', "Fills the element with a value. Also: min, avg, max, zone, zone_name, percent."],
+          ["var(--beat)", "Duration of one heartbeat, for animations. Also: --bpm and --zone-color."],
+          [".zone-1 to .zone-5", "Classes on the body. Also: .offline, .alert-low and .alert-high."],
+          ["hrm.onReading(fn)", "Calls your function with each reading."],
+          ["hrm.onOffline(fn)", "Calls your function when readings stop."],
+          ["hrm.onEvent(fn)", "Calls your function with the event name when another app opens the trigger link."],
+        ].map(([term, text]) => h("div", {}, h("dt", {}, h("code", {}, term)), h("dd", {}, text)))),
+        h("p", {}, "The code runs in a sandbox. It can load things from the internet but cannot touch your account. Stream Deck keys cannot run it and show the Default look instead."),
+      ),
+    );
+  }
+
+  const modes = segmented("How to design this widget", MODES, config.mode, setMode);
+
+  // Behaviour and link
+
+  const link = h("input", { class: "link", readOnly: true, value: linkOf(widget), "aria-label": "Widget link", onfocus: () => link.select() });
+  const hook = h("input", { class: "link", readOnly: true, value: hookOf(widget), "aria-label": "Trigger link", onfocus: () => hook.select() });
+  const rotate = guarded(async () => {
+    const sure = await confirmAction({
+      title: "Create new links?",
+      body: "The widget link and the trigger link stop working right away, including in OBS. Do this if one leaked on stream.",
+      action: "Create new links",
+    });
+    if (!sure) return;
+    const { token, hook_token } = await api.post(`/widgets/${widget.id}/rotate`);
+    Object.assign(widget, { token, hook_token });
+    link.value = linkOf(widget);
+    hook.value = hookOf(widget);
+    toast("New links created. Paste the widget link into OBS.");
+  });
+  const remove = guarded(async () => {
+    const sure = await confirmAction({
+      title: `Delete ${widget.name}?`,
+      body: "Its design is lost and its link stops working.",
+      action: "Delete widget",
+    });
+    if (!sure) return;
+    await api.delete(`/widgets/${widget.id}`);
+    saved = current();
+    location.hash = "#/widgets";
+  });
+
+  main.append(
+    h("div", { class: "page-head" }, h("a", { class: "back", href: "#/widgets", "aria-label": "Back to all widgets" }, "‹"), name, saveButton),
+    modes,
+    h(
+      "div",
+      { class: "workspace" },
+      layers,
+      h(
+        "div",
+        { class: "stage-column" },
+        h("div", { class: "stage-room" }, frame),
+        h(
+          "div",
+          { class: "stage-controls" },
+          backdrop,
+          h("label", { class: "sample" }, "Try it at", slider, sliderValue),
+          h("label", { class: "check" }, live, "Use live readings"),
+        ),
+        size,
+      ),
+      panel,
+    ),
+    h(
+      "div",
+      { class: "widget-foot" },
+      h(
+        "section",
+        {},
+        h("h2", {}, "Add it to your stream"),
+        h("p", {}, "In OBS or Streamlabs, add a Browser source and paste this link. Anyone who has it can see your current heart rate, so do not show it on stream."),
+        h("div", { class: "row" }, link, copyButton(() => link.value)),
+        h("p", { class: "hint" }, "For chat bots and text sources, add /bpm.txt or /bpm.json to the link."),
+        h("h2", {}, "Trigger animations from other apps"),
+        h("p", {}, "Animations set to “When another app triggers it” play whenever something opens this link with their event name at the end, like …/cheer. Streamer.bot, chat bots, home automation or a Stream Deck can all do that. Save the widget first."),
+        h("div", { class: "row" }, hook, copyButton(() => hook.value)),
+        h(
+          "div",
+          { class: "row" },
+          h("button", { type: "button", class: "button button-quiet", onclick: rotate }, "Create new links"),
+          h("button", { type: "button", class: "button button-quiet", onclick: remove }, "Delete widget"),
+        ),
+      ),
+      h(
+        "section",
+        {},
+        h("h2", {}, "Behavior"),
+        field("Show readings from", device),
+        field("Animate", toggle(config, "animate")),
+        field("Hide when offline", toggle(config, "hide_when_offline"), "When off, dashes are shown instead."),
+        field("Offline after (seconds)", bind(config, "stale_after_s", h("input", { type: "number", min: 5, max: 86_400 })), "Raise this for a Galaxy Fit, for example to 3600: its readings arrive late."),
+      ),
+    ),
+  );
+
+  const untouchedLayout = structuredClone(widget.config.layout);
+  if (widget.config.mode === "custom") untouchedLayout.width = -1; // Anything saved from there counts as work.
+
+  const warn = (event) => isDirty() && event.preventDefault();
+  addEventListener("beforeunload", warn, { signal });
+  addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+      event.preventDefault();
+      if (isDirty()) guarded(save)();
+    }
+  }, { signal });
+  context.addEventListener("settings", refreshPreview, { signal });
+  setMode(config.mode);
+
+  return () => {
+    clearInterval(clock);
+    canvasEditor?.destroy();
+    view.destroy();
+    if (isDirty()) toast("Unsaved widget changes were dropped.");
+  };
+}

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HR Monitor</string>
+    <string name="unit">BPM</string>
+    <string name="no_reading">--</string>
+    <string name="start">Start sharing</string>
+    <string name="stop">Stop sharing</string>
+
+    <string name="source_title">Where your heart rate comes from</string>
+    <string name="source_health">Samsung Health, for Galaxy Fit and any band that syncs with it</string>
+    <string name="source_health_hint">Bands sync every few minutes at best, so readings arrive late. In Samsung Health, open Settings, then Health Connect, and allow heart rate.</string>
+    <string name="source_bluetooth">Bluetooth heart rate sensor, such as a chest strap</string>
+    <string name="source_bluetooth_hint">Put the sensor on first. The strongest one nearby is used.</string>
+
+    <string name="server_title">Your server</string>
+    <string name="server_paired">Paired with %1$s</string>
+    <string name="server_address">Server address</string>
+    <string name="server_code">6-digit code from the dashboard</string>
+    <string name="server_searching">Searching your network. You can also type the address.</string>
+    <string name="server_found">Found your server.</string>
+    <string name="pair">Pair</string>
+    <string name="pair_again">Pair with another server</string>
+    <string name="pair_working">Pairing</string>
+    <string name="pair_bad_address">Check the server address.</string>
+    <string name="pair_bad_code">Enter all 6 digits.</string>
+    <string name="pair_wrong_code">Wrong or expired code. Get a new one from the dashboard.</string>
+    <string name="pair_unreachable">No answer from that address. Is this phone on the same network?</string>
+
+    <string name="status_not_paired">Pair with your server first.</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_connecting">Connecting to your server</string>
+    <string name="status_offline">Your server is not reachable. Trying again.</string>
+    <string name="status_unpaired">This phone was removed from the server. Pair it again.</string>
+    <string name="status_waiting_health">Connected. Waiting for Samsung Health to sync.</string>
+    <string name="status_waiting_bluetooth">Connected. Looking for a heart rate sensor.</string>
+    <string name="status_live">Sharing. Last reading %1$s.</string>
+    <string name="status_health_missing">Health Connect is not available. Install or update it from the Play Store.</string>
+    <string name="status_bluetooth_off">Turn on Bluetooth and try again.</string>
+    <string name="status_permission">Without that permission there is nothing to share. You can allow it in the system settings.</string>
+
+    <string name="notification_channel">Heart rate sharing</string>
+    <string name="notification_title">Sharing your heart rate</string>
+
+    <string name="privacy_title">Privacy</string>
+    <string name="privacy_text">HR Monitor reads your heart rate from Health Connect or a Bluetooth sensor and sends it to the server you paired it with. That server is yours. Nothing goes anywhere else, and there are no ads, analytics or accounts with us.\n\nTo stop, tap Stop sharing. To delete what was sent, remove this phone on the Devices page of your dashboard.</string>
+</resources>

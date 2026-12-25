@@ -1,0 +1,12 @@
+{
+  "beat": { "label": "Heartbeat", "frames": [{ "at": 0 }, { "at": 14, "scale": 118 }, { "at": 28, "scale": 101 }, { "at": 40, "scale": 109 }, { "at": 60 }] },
+  "pulse": { "label": "Pulse", "frames": [{ "at": 0 }, { "at": 50, "scale": 114 }, { "at": 100 }] },
+  "wave": { "label": "Wave", "frames": [{ "at": 0 }, { "at": 25, "y": -6, "skew": 9, "rotate": -4 }, { "at": 50 }, { "at": 75, "y": 6, "skew": -9, "rotate": 4 }, { "at": 100 }] },
+  "bounce": { "label": "Bounce", "frames": [{ "at": 0 }, { "at": 35, "y": -24 }, { "at": 65 }, { "at": 80, "y": -8 }, { "at": 95 }] },
+  "float": { "label": "Float", "frames": [{ "at": 0 }, { "at": 50, "y": -10 }, { "at": 100 }] },
+  "swing": { "label": "Swing", "frames": [{ "at": 0 }, { "at": 25, "rotate": 14 }, { "at": 75, "rotate": -14 }, { "at": 100 }] },
+  "shake": { "label": "Shake", "frames": [{ "at": 0 }, { "at": 10, "x": -7, "rotate": -2 }, { "at": 25, "x": 7, "rotate": 2 }, { "at": 40, "x": -6, "rotate": -2 }, { "at": 55, "x": 5, "rotate": 1 }, { "at": 70, "x": -3 }, { "at": 85 }] },
+  "spin": { "label": "Spin", "linear": true, "frames": [{ "at": 0 }, { "at": 100, "rotate": 360 }] },
+  "blink": { "label": "Blink", "frames": [{ "at": 0 }, { "at": 50, "opacity": 15 }, { "at": 100 }] },
+  "pop": { "label": "Pop", "frames": [{ "at": 0 }, { "at": 20, "scale": 150, "rotate": -6 }, { "at": 45, "scale": 88, "rotate": 4 }, { "at": 65, "scale": 108 }, { "at": 85 }] }
+}

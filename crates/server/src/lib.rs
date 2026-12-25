@@ -1,0 +1,151 @@
+pub mod api;
+pub mod assets;
+pub mod auth;
+pub mod db;
+pub mod error;
+pub mod hub;
+pub mod pictures;
+pub mod ws;
+
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::middleware::from_fn_with_state;
+use axum::routing::{get, post, put};
+
+use crate::db::{Db, Settings};
+use crate::error::{ApiError, ApiResult};
+
+/// Everything request handlers share. Cheap to clone.
+#[derive(Clone)]
+pub struct AppState(Arc<Shared>);
+
+pub struct Shared {
+    pub db: Db,
+    pub hub: Arc<hub::Hub>,
+    pub settings: RwLock<Arc<Settings>>,
+    pub pairing: auth::Pairing,
+    pub logins: auth::LoginLimiter,
+    /// Printed to the console on first run. Whoever can read it may create the account.
+    pub setup_token: Mutex<Option<String>>,
+    /// Trust `X-Forwarded-For` and mark cookies as HTTPS-only.
+    pub behind_proxy: bool,
+}
+
+impl Deref for AppState {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.0
+    }
+}
+
+impl AppState {
+    pub async fn new(db: Db, behind_proxy: bool) -> anyhow::Result<Self> {
+        let (settings, has_owner) = db
+            .call(|db| Ok((db::load_settings(db)?, db::owner(db)?.is_some())))
+            .await
+            .map_err(|error| anyhow::anyhow!(error.message))?;
+        let hub = Arc::new(hub::Hub::default());
+        hub.tune(settings.tuning());
+        Ok(Self(Arc::new(Shared {
+            db,
+            hub,
+            settings: RwLock::new(Arc::new(settings)),
+            pairing: auth::Pairing::default(),
+            logins: auth::LoginLimiter::default(),
+            setup_token: Mutex::new((!has_owner).then(auth::random_token)),
+            behind_proxy,
+        })))
+    }
+
+    pub fn settings(&self) -> Arc<Settings> {
+        self.settings.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// Save settings and make every open screen follow.
+    pub async fn apply_settings(&self, settings: Settings) -> ApiResult<()> {
+        let json = serde_json::to_string(&settings).map_err(ApiError::internal)?;
+        self.db.call(move |db| db::save_settings(db, &json)).await?;
+        self.hub.tune(settings.tuning());
+        *self.settings.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(settings);
+        self.hub.send(hub::Event::SettingsChanged);
+        Ok(())
+    }
+
+    pub fn setup_token(&self) -> Option<String> {
+        self.setup_token.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
+pub fn router(state: AppState) -> Router {
+    let api = Router::new()
+        .route("/status", get(api::status))
+        .route("/setup", post(api::setup))
+        .route("/login", post(api::login))
+        .route("/logout", post(api::logout))
+        .route("/password", post(api::change_password))
+        .route("/settings", get(api::get_settings).put(api::put_settings))
+        .route("/pairing", post(api::start_pairing).delete(api::cancel_pairing))
+        .route("/devices", get(api::list_devices))
+        .route("/devices/{id}", put(api::rename_device).delete(api::delete_device))
+        .route("/widgets", get(api::list_widgets).post(api::create_widget))
+        .route("/widgets/preview", post(api::preview_widget))
+        .route("/widgets/{id}", put(api::update_widget).delete(api::delete_widget))
+        .route("/widgets/{id}/rotate", post(api::rotate_widget))
+        .route("/pictures", post(pictures::upload).layer(DefaultBodyLimit::max(pictures::MAX_UPLOAD)))
+        .route("/pictures/{id}/still", put(pictures::upload_still))
+        .route("/history", get(api::history).delete(api::clear_history))
+        .route("/export.csv", get(api::export_csv))
+        .fallback(api::unknown_route)
+        .layer(DefaultBodyLimit::max(1024 * 1024))
+        .layer(from_fn_with_state(state.clone(), auth::reject_cross_site));
+
+    Router::new()
+        .nest("/api", api)
+        .route("/ws/device", get(ws::device))
+        .route("/ws/live", get(ws::live))
+        .route("/ws/widget", get(ws::widget))
+        .route("/w/{token}", get(assets::widget_page))
+        .route("/w/{token}/bpm.json", get(api::widget_json))
+        .route("/w/{token}/bpm.txt", get(api::widget_text))
+        .route("/hook/{token}/{event}", get(api::trigger).post(api::trigger))
+        .route("/i/{id}", get(pictures::show))
+        .route("/frame", get(assets::code_frame))
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/", get(assets::dashboard_page))
+        .route("/assets/{*path}", get(assets::asset))
+        .layer(axum::middleware::map_response(assets::security_headers))
+        .with_state(state)
+}
+
+/// Drop readings past the retention period and dead sessions, once an hour.
+pub async fn run_housekeeping(state: AppState) {
+    let mut hourly = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        hourly.tick().await;
+        let now = now_ms();
+        let retention_days = state.settings().retention_days;
+        let result = state
+            .db
+            .call(move |db| {
+                db.execute("DELETE FROM sessions WHERE expires_at < ?1", [now])?;
+                pictures::drop_unused(db, now)?;
+                if retention_days == 0 {
+                    return Ok(0); // Zero means keep everything.
+                }
+                db.execute("DELETE FROM samples WHERE ts < ?1", [now - i64::from(retention_days) * 86_400_000])
+            })
+            .await;
+        if let Ok(removed @ 1..) = result {
+            tracing::info!("removed {removed} readings older than {retention_days} days");
+        }
+    }
+}
