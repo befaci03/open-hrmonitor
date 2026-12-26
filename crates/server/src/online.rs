@@ -27,7 +27,7 @@ use crate::{AppState, now_ms};
 /// Which galleries can be trusted, as of this version.
 const KNOWN_SOURCES: &str = include_str!("../../../service/sources.jsonl");
 pub const KNOWN_SOURCES_URL: &str =
-    "https://raw.githubusercontent.com/befaci03/open-hrmonitor/main/service/sources.jsonl";
+    "https://raw.githubusercontent.com/befaci03/open-hrmonitor/develop/service/sources.jsonl";
 pub const FORMAT: &str = "open-hrmonitor-gallery";
 
 const TIMEOUT: Duration = Duration::from_secs(15);
