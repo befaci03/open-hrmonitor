@@ -57,7 +57,7 @@ working. Reserve the address in the router, or use `localhost` in OBS when it ru
 | `--data-dir` | `HRM_DATA_DIR` | Folder of the database |
 | `--behind-proxy` | `HRM_BEHIND_PROXY` | Trust an HTTPS reverse proxy that runs in a container or on another computer |
 | `--allow-public-http` | `HRM_ALLOW_PUBLIC_HTTP` | Answer the internet without HTTPS. Better not. |
-| `--sources-url` | `HRM_SOURCES_URL` | List of known [widget galleries](../service/README.md), if you keep your own |
+| `--sources-url` | `HRM_SOURCES_URL` | List of known [widget galleries](../service/README.md), if you keep your own. The dashboard treats this one as ours, without a warning. |
 | `--no-mdns` | `HRM_NO_MDNS` | Do not announce the server on the network. Devices then need its address. |
 
 `RUST_LOG=debug` makes it tell more about what it is doing.

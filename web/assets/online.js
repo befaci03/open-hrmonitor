@@ -11,10 +11,16 @@ const TRUST = {
   none: ["status-bad", t("Blocked, no trust at all")],
 };
 
-/** How far a gallery can be trusted, in a few words. */
-export function trustMark(trust) {
+const hostOf = (url) => new URL(url).host;
+
+/** How far a gallery can be trusted, in a few words. Praise from a list that is not ours does not look like ours. */
+export function trustMark(trust, otherList) {
   if (!trust) return h("p", { class: "status status-quiet" }, t("Nobody has checked this gallery"));
-  const [look, label] = TRUST[trust.trust_level];
+  let [look, label] = TRUST[trust.trust_level];
+  if (otherList) {
+    if (look === "status-on") look = "status-quiet";
+    label = t`${hostOf(otherList)} says: ${label}`;
+  }
   return h("div", {}, h("p", { class: `status ${look}` }, t`${label}, ${trust.confidence} % sure`), trust.reason && h("p", { class: "hint" }, trust.reason));
 }
 
@@ -29,17 +35,42 @@ const WARNINGS = {
   ],
 };
 
-/** Add a gallery, after a warning unless it is known to be good. Resolves to the new state, or nothing. */
+/** Add a gallery, after a warning unless we know it to be good. Resolves to the new state, or nothing. */
 async function addGallery(address) {
-  const { url, trust } = await api.post("/online/check", { url: address });
+  const { url, trust, other_list: otherList } = await api.post("/online/check", { url: address });
   if (trust?.trust_level === "none") throw new Error([t("This gallery cannot be trusted at all, so it is blocked."), trust.reason].filter(Boolean).join(" "));
-  const warning = trust ? WARNINGS[trust.trust_level] : WARNINGS.unknown;
+  const vouched = otherList && [
+    t("We do not know whether this gallery is good"),
+    t`${hostOf(otherList)} says so, because you use the list from there. Widgets can contain code that sees your heart rate and sends it to someone. Only add this gallery if you know who runs it.`,
+  ];
+  const warning = trust ? WARNINGS[trust.trust_level] ?? vouched : WARNINGS.unknown;
   if (warning) {
     const [title, body] = warning;
     if (!await confirmAction({ title, body: [trust?.reason, body].filter(Boolean).join(" "), action: t("Add it anyway") })) return undefined;
   }
   const state = await api.post("/online/sources", { url });
   toast(t("Gallery added."));
+  return state;
+}
+
+/** Let somebody else decide which galleries are good. Resolves to the new state, or nothing. */
+async function changeList(current) {
+  const address = h("input", { type: "url", required: true, maxLength: 500, placeholder: "https://", spellcheck: false, value: current ?? "" });
+  const sure = await confirmAction({
+    title: t("Danger: this switches off our protection"),
+    body: t("Our list tells you which galleries are trustworthy and blocks the harmful ones. With another list, whoever runs it decides that for you."),
+    risks: [
+      t("Galleries that we block can be added again."),
+      t("A harmful gallery can be shown as trustworthy. Its widgets can contain code that sees your heart rate and sends it to someone."),
+      t("If somebody told you to paste an address here, they probably want to trick you."),
+    ],
+    extra: field(t("Address of the other list"), address),
+    promise: t("I know who runs this list, and I trust them"),
+    action: t("Use this list"),
+  });
+  if (!sure) return undefined;
+  const state = await api.put("/online/list", { url: address.value });
+  toast(state.other_list ? t("The other list is in use.") : t("Our list is in use."));
   return state;
 }
 
@@ -73,20 +104,32 @@ export function onlineSection(context, signal) {
   function show(state) {
     if (!state || signal.aborted) return;
     const hours = context.settings.sync_hours;
+    const known = row(
+      t("Known galleries"),
+      plural(state.known, "Tells the good ones from the bad ones. {0} entry.", "Tells the good ones from the bad ones. {0} entries."),
+      state.known_synced_at || state.known_error
+        ? freshness(state.known_synced_at, state.known_error, hours)
+        : h("p", { class: "status" }, t("As it came with this version")),
+      state.other_list && h("p", { class: "severe" }, t`This is not our list. ${hostOf(state.other_list)} decides which galleries count as trustworthy, and those that we block may be allowed.`),
+      state.other_list && h("p", { class: "hint" }, state.other_list),
+    );
+    known.append(h(
+      "div",
+      { class: "source-actions" },
+      state.other_list && h("button", { type: "button", class: "button button-small", onclick: guarded(async () => {
+        show(await api.put("/online/list", { url: null }));
+        toast(t("Our list is in use."));
+      }) }, t("Use our list again")),
+      h("button", { type: "button", class: "button button-small button-quiet", onclick: guarded(async () => show(await changeList(state.other_list))) }, t("Change")),
+    ));
     list.replaceChildren(
-      row(
-        t("Known galleries"),
-        plural(state.known, "Tells the good ones from the bad ones. {0} entry.", "Tells the good ones from the bad ones. {0} entries."),
-        state.known_synced_at || state.known_error
-          ? freshness(state.known_synced_at, state.known_error, hours)
-          : h("p", { class: "status" }, t("As it came with this version")),
-      ),
+      known,
       ...state.sources.map((source) => {
         const item = row(
           source.name || source.url,
           source.url,
           h("p", { class: "hint" }, plural(source.widgets, "{0} widget", "{0} widgets")),
-          trustMark(source.trust),
+          trustMark(source.trust, state.other_list),
           freshness(source.synced_at, source.error, hours),
         );
         item.append(h("button", { type: "button", class: "button button-small button-quiet", onclick: guarded(async () => {
@@ -97,7 +140,7 @@ export function onlineSection(context, signal) {
         return item;
       }),
       ...state.suggestions.map((known) => {
-        const item = row(known.url.replace(/^https:\/\//, ""), t("You have not added this one yet."), trustMark(known));
+        const item = row(known.url.replace(/^https:\/\//, ""), t("You have not added this one yet."), trustMark(known, state.other_list));
         item.append(h("button", { type: "button", class: "button button-small", onclick: guarded(async () => show(await addGallery(known.url))) }, t("Add")));
         return item;
       }),

@@ -1227,6 +1227,10 @@ async fn galleries() -> (String, mpsc::UnboundedReceiver<Value>) {
                 let known = |path: &str, level: &str| json!([{ "url": format!("{base}/{path}"), "trust_level": level, "confidence": 90 }]);
                 format!("{} // TRUSTWORTHY\n{} // UNTRUSTWORTHY\n", known("good", "high"), known("evil", "none"))
             }
+            "/other.jsonl" => {
+                json!([{ "url": format!("{base}/evil"), "trust_level": "high", "confidence": 99 }]).to_string()
+            }
+            "/empty.jsonl" => String::new(),
             "/good/gallery.json" | "/evil/gallery.json" => {
                 catalog("Good ones", &json!([entry("glow"), entry("broken"), entry("../../api")])).to_string()
             }
@@ -1300,11 +1304,49 @@ async fn widgets_come_from_galleries_that_the_owner_added() {
 }
 
 #[tokio::test]
+async fn the_owner_may_believe_another_list() {
+    let (web, _submitted) = galleries().await;
+    let ours = format!("{web}/sources.jsonl");
+    let server = Server::ready_with(Options { sources_url: ours.clone(), ..Options::default() }).await;
+    let choose = async |url: Value| server.call(Method::PUT, "/api/online/list", json!({ "url": url })).await;
+    let evil = json!({ "url": format!("{web}/evil") });
+    let check =
+        async || -> Value { server.call(Method::POST, "/api/online/check", evil.clone()).await.json().await.unwrap() };
+
+    server.call(Method::POST, "/api/online/sync", Value::Null).await;
+    for bad in ["good/gallery.json", "nowhere", "empty.jsonl"] {
+        assert_eq!(choose(json!(format!("{web}/{bad}"))).await.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(choose(json!("http://a.example/list")).await.status(), StatusCode::BAD_REQUEST);
+    assert!(server.get("/api/online").await["other_list"].is_null(), "a bad list changes nothing");
+    assert_eq!(check().await["trust"]["trust_level"], "none");
+
+    let other = format!("{web}/other.jsonl");
+    let changed: Value = choose(json!(other)).await.json().await.unwrap();
+    assert_eq!((&changed["other_list"], &changed["known"]), (&json!(other), &json!(1)));
+    let synced: Value = server.call(Method::POST, "/api/online/sync", Value::Null).await.json().await.unwrap();
+    assert_eq!(synced["other_list"], other, "it stays after a sync");
+    let checked = check().await;
+    assert_eq!((&checked["trust"]["trust_level"], &checked["other_list"]), (&json!("high"), &json!(other)));
+    let added = server.call(Method::POST, "/api/online/sources", evil.clone()).await;
+    assert_eq!(added.status(), StatusCode::CREATED);
+    assert_eq!(server.get("/api/gallery").await.as_array().unwrap().len(), 2);
+
+    let back: Value = choose(Value::Null).await.json().await.unwrap();
+    assert!(back["other_list"].is_null() && back["known"] == 2, "{back}");
+    assert_eq!(server.get("/api/gallery").await, json!([]), "our list blocks it again");
+    choose(json!(other)).await;
+    let same: Value = choose(json!(ours)).await.json().await.unwrap();
+    assert!(same["other_list"].is_null(), "our address is not another list");
+}
+
+#[tokio::test]
 async fn galleries_belong_to_the_owner() {
     let server = Server::ready().await;
     for (method, path) in [
         (Method::GET, "/api/online"),
         (Method::POST, "/api/online/sync"),
+        (Method::PUT, "/api/online/list"),
         (Method::POST, "/api/online/check"),
         (Method::POST, "/api/online/sources"),
         (Method::DELETE, "/api/online/sources/1"),

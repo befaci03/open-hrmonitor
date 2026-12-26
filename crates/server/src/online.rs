@@ -2,7 +2,7 @@
 //!
 //! A gallery is a web address with a `gallery.json` that lists its widgets, and `widgets/{id}.json` with
 //! each of them. That can be our own server for galleries or any place that hosts files. A list in our
-//! repository says which galleries are known to be good or bad.
+//! repository says which galleries are known to be good or bad, unless the owner prefers another one.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -133,6 +133,11 @@ fn known_sources(db: &Connection) -> rusqlite::Result<Vec<Known>> {
     Ok(newest.and_then(|text| parse_known(&text)).or_else(|| parse_known(KNOWN_SOURCES)).unwrap_or_default())
 }
 
+/// Address of the list that the owner chose instead of ours.
+fn other_list(db: &Connection) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT url FROM other_list WHERE id = 1", [], |row| row.get(0)).optional()
+}
+
 // Galleries
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -219,8 +224,8 @@ fn sources(db: &Connection) -> rusqlite::Result<Vec<Source>> {
     statement.query_map([], Source::from_row)?.collect()
 }
 
-/// Bring an address into the one form that we store and compare.
-fn clean_url(text: &str) -> Result<String, &'static str> {
+/// Only addresses that nobody on the way can tamper with, or that are at home.
+fn safe_url(text: &str) -> Result<Url, &'static str> {
     const BAD: &str = "Enter a web address that starts with https://.";
     let mut url = Url::parse(text.trim()).map_err(|_| BAD)?;
     let host = url.host_str().ok_or(BAD)?.trim_matches(['[', ']']).to_owned();
@@ -233,34 +238,46 @@ fn clean_url(text: &str) -> Result<String, &'static str> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err("The address must not contain a password.");
     }
-    url.set_query(None);
     url.set_fragment(None);
+    Ok(url)
+}
+
+/// Bring the address of a gallery into the one form that we store and compare.
+fn clean_url(text: &str) -> Result<String, &'static str> {
+    let mut url = safe_url(text)?;
+    url.set_query(None);
     let url = url.to_string();
     let url = url.trim_end_matches('/');
     Ok(url.strip_suffix("/gallery.json").unwrap_or(url).trim_end_matches('/').to_owned())
 }
 
+async fn fetch_list(state: &AppState, url: &str) -> Result<String, String> {
+    let text = String::from_utf8(state.online.fetch(url, MAX_LIST).await?).unwrap_or_default();
+    // An empty answer is a mistake, a list without entries is not.
+    let is_list = !text.trim().is_empty() && parse_known(&text).is_some();
+    if is_list { Ok(text) } else { Err("This is not a list of known galleries.".into()) }
+}
+
+fn save_list(db: &Connection, list: Result<String, String>) -> rusqlite::Result<usize> {
+    match list {
+        Ok(text) => db.execute(
+            "INSERT INTO online (id, known, synced_at, error) VALUES (1, ?1, ?2, NULL)
+             ON CONFLICT (id) DO UPDATE SET known = ?1, synced_at = ?2, error = NULL",
+            params![text, now_ms()],
+        ),
+        Err(error) => db.execute(
+            "INSERT INTO online (id, error) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET error = ?1",
+            [error],
+        ),
+    }
+}
+
 /// Get the latest list of known sources and the catalog of every gallery.
 async fn sync(state: &AppState) -> ApiResult<()> {
     let _alone = state.online.busy.lock().await;
-    let list = state.online.fetch(&state.options.sources_url, MAX_LIST).await.and_then(|bytes| {
-        let text = String::from_utf8(bytes).unwrap_or_default();
-        parse_known(&text).map(|_| text).ok_or_else(|| "It is damaged.".into())
-    });
-    state
-        .db
-        .call(move |db| match list {
-            Ok(text) => db.execute(
-                "INSERT INTO online (id, known, synced_at, error) VALUES (1, ?1, ?2, NULL)
-                 ON CONFLICT (id) DO UPDATE SET known = ?1, synced_at = ?2, error = NULL",
-                params![text, now_ms()],
-            ),
-            Err(error) => db.execute(
-                "INSERT INTO online (id, error) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET error = ?1",
-                [error],
-            ),
-        })
-        .await?;
+    let other = state.db.call(|db| other_list(db)).await?;
+    let list = fetch_list(state, other.as_deref().unwrap_or(&state.options.sources_url)).await;
+    state.db.call(move |db| save_list(db, list)).await?;
     for source in state.db.call(|db| sources(db)).await? {
         sync_one(state, source.id, &source.url).await?;
     }
@@ -344,6 +361,8 @@ pub struct Overview {
     known: usize,
     known_synced_at: Option<i64>,
     known_error: Option<String>,
+    /// Where it comes from, if it is not ours.
+    other_list: Option<String>,
     sources: Vec<SourceView>,
     /// Galleries that are known to be good and not added yet.
     suggestions: Vec<Known>,
@@ -371,7 +390,8 @@ fn overview(db: &Connection) -> rusqlite::Result<Overview> {
             && !sources.iter().any(|source| source.url == one.url.trim_end_matches('/'))
     };
     let suggestions = known.iter().filter(is_new).cloned().collect();
-    Ok(Overview { known: known.len(), known_synced_at, known_error, sources, suggestions })
+    let other_list = other_list(db)?;
+    Ok(Overview { known: known.len(), known_synced_at, known_error, other_list, sources, suggestions })
 }
 
 pub async fn show(State(state): State<AppState>, _: Session) -> ApiResult<Json<Overview>> {
@@ -384,6 +404,43 @@ pub async fn sync_now(State(state): State<AppState>, _: Session) -> ApiResult<Js
 }
 
 #[derive(Deserialize)]
+pub struct ListRequest {
+    /// Nothing goes back to ours.
+    url: Option<String>,
+}
+
+/// Believe somebody else about which galleries are good. The dashboard warns the owner before.
+pub async fn change_list(
+    State(state): State<AppState>,
+    _: Session,
+    Json(body): Json<ListRequest>,
+) -> ApiResult<Json<Overview>> {
+    let url = body.url.map(|url| safe_url(&url)).transpose().map_err(ApiError::bad_request)?.map(String::from);
+    let url = url.filter(|url| *url != state.options.sources_url);
+    let _alone = state.online.busy.lock().await;
+    let list = fetch_list(&state, url.as_deref().unwrap_or(&state.options.sources_url)).await;
+    if url.is_some()
+        && let Err(error) = list
+    {
+        return Err(ApiError::bad_request(error));
+    }
+    let change = move |db: &mut Connection| {
+        let change = db.transaction()?;
+        // Nothing from the previous list may stay. Ours also came with this version, so it works offline.
+        change.execute_batch("DELETE FROM other_list; DELETE FROM online;")?;
+        if let Some(url) = url {
+            change.execute("INSERT INTO other_list (id, url) VALUES (1, ?1)", [url])?;
+        }
+        save_list(&change, list)?;
+        change.commit()?;
+        overview(db)
+    };
+    let changed = state.db.call(change).await?;
+    state.hub.send(Event::OnlineChanged);
+    Ok(Json(changed))
+}
+
+#[derive(Deserialize)]
 pub struct SourceRequest {
     url: String,
 }
@@ -392,6 +449,8 @@ pub struct SourceRequest {
 pub struct Checked {
     url: String,
     trust: Option<Known>,
+    /// Set when that is not our opinion, but the one of this list.
+    other_list: Option<String>,
 }
 
 /// What we know about a gallery, before anything is loaded from it.
@@ -401,8 +460,8 @@ pub async fn check_source(
     Json(body): Json<SourceRequest>,
 ) -> ApiResult<Json<Checked>> {
     let url = clean_url(&body.url).map_err(ApiError::bad_request)?;
-    let known = state.db.call(|db| known_sources(db)).await?;
-    Ok(Json(Checked { trust: trust_in(&known, &url), url }))
+    let (known, other_list) = state.db.call(|db| Ok((known_sources(db)?, other_list(db)?))).await?;
+    Ok(Json(Checked { trust: trust_in(&known, &url), url, other_list }))
 }
 
 pub async fn add_source(

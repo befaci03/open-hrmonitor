@@ -114,6 +114,11 @@ ones. It decides what happens when you add a gallery:
 | Nobody has checked it, or not trustworthy | You are warned first |
 | Blocked | It cannot be added, and if you had it before, its widgets are gone from the gallery |
 
+**Change** next to it takes another list instead of ours, from an `https://` address. Whoever runs that list then
+decides all of the above, and galleries that we block may be allowed, so only do this with a list of your own or of someone
+you know well. The dashboard keeps reminding you of it, and warns you before every gallery you add.
+**Use our list again** goes back.
+
 ### Account
 
 Changing your password signs out all other browsers. **Sign out other browsers** does the same without

@@ -27,6 +27,9 @@ Then set these in `wrangler.jsonc` and deploy again:
 | `GALLERY_NAME`, `GALLERY_DESCRIPTION` | What people see |
 | `SUBMISSIONS` | `on` lets everyone send in widgets |
 
+For an address of your own, on a domain that Cloudflare manages for you, deploy once with
+`bun run deploy --domain gallery.example.com`. Cloudflare sets up DNS and the certificate.
+
 ## Look at what people send in
 
 Think of a long random token, such as the output of `openssl rand -hex 32`, and store it as a secret:

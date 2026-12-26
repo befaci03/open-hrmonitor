@@ -374,6 +374,27 @@ input[type="color"] {
   background: var(--sheet);
 }
 
+/* For what can really go wrong. */
+.dialog-severe {
+  width: min(560px, 100% - 32px);
+  border: 4px solid var(--pen);
+}
+
+.dialog-severe h2 {
+  color: var(--pen);
+}
+
+.dialog-severe ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 16px 14px 34px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: var(--pen);
+  background: color-mix(in srgb, var(--pen) 10%, transparent);
+}
+
 .dialog::backdrop {
   background: rgb(33 24 38 / 55%);
 }
@@ -782,6 +803,33 @@ input[type="color"] {
   overflow-wrap: anywhere;
 }
 
+.sources .severe {
+  margin: 4px 0;
+  padding: 10px 14px;
+  border-left: 4px solid var(--pen);
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--pen);
+  background: color-mix(in srgb, var(--pen) 10%, transparent);
+}
+
+.sources li > .source-actions {
+  flex: none;
+  justify-items: end;
+}
+
+@media (width <= 600px) {
+  .sources li:has(.severe) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sources li:has(.severe) > .source-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
 .save-bar {
   position: sticky;
   bottom: 0;
@@ -814,6 +862,23 @@ input[type="color"] {
 .zone-start {
   color: var(--ink-soft);
   white-space: nowrap;
+}
+
+@media (width <= 460px) {
+  .zone-row {
+    grid-template-columns: 64px minmax(80px, 1fr) auto;
+    gap: 8px;
+  }
+
+  .zone-limit {
+    display: grid;
+    grid-template-columns: 64px auto;
+    gap: 2px 6px;
+  }
+
+  .zone-start {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Reading a value off a chart */

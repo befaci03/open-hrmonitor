@@ -150,6 +150,7 @@ pub fn router(state: AppState) -> Router {
         .route("/automations/{id}", put(automations::update).delete(automations::delete))
         .route("/online", get(online::show))
         .route("/online/sync", post(online::sync_now))
+        .route("/online/list", put(online::change_list))
         .route("/online/check", post(online::check_source))
         .route("/online/sources", post(online::add_source))
         .route("/online/sources/{id}", delete(online::remove_source))

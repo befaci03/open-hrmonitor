@@ -82,12 +82,15 @@ export function toast(message, kind = "info") {
   setTimeout(() => note.remove(), kind === "error" ? 7000 : 3500);
 }
 
-/** Ask before doing something that cannot be undone. Resolves to true or false. */
-export function confirmAction({ title, body, action }) {
+/**
+ * Ask before doing something that cannot be undone. Resolves to true or false. For what can really go wrong,
+ * `risks` lists what that is, and `promise` has to be ticked first. `extra` is for controls of your own.
+ */
+export function confirmAction({ title, body, action, risks, promise, extra }) {
   return new Promise((resolve) => {
     const dialog = h(
       "dialog",
-      { class: "dialog", onclose: () => {
+      { class: risks ? "dialog dialog-severe" : "dialog", onclose: () => {
         resolve(dialog.returnValue === "yes");
         dialog.remove();
       } },
@@ -96,10 +99,13 @@ export function confirmAction({ title, body, action }) {
         { method: "dialog" },
         h("h2", {}, title),
         h("p", {}, body),
+        risks && h("ul", {}, risks.map((risk) => h("li", {}, risk))),
+        extra,
+        promise && field(promise, h("input", { type: "checkbox", required: true })),
         h(
           "div",
           { class: "row row-end" },
-          h("button", { class: "button", value: "no", autofocus: true }, t("Cancel")),
+          h("button", { class: "button", value: "no", autofocus: true, formNoValidate: true }, t("Cancel")),
           h("button", { class: "button button-danger", value: "yes" }, action),
         ),
       ),

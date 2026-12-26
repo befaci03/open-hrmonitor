@@ -1,2 +1,2 @@
-[{ "url": "https://raw.githubusercontent.com/befaci03/open-hrmonitor/develop/service/gallery", "trust_level": "high", "confidence": 99, "reason": "Our own gallery." }] // TRUSTWORTHY: high or medium
+[{ "url": "https://gallery-hr.befaci.cyou", "trust_level": "high", "confidence": 99, "reason": "The official gallery." }, { "url": "https://raw.githubusercontent.com/befaci03/open-hrmonitor/develop/service/gallery", "trust_level": "high", "confidence": 99, "reason": "Widgets that come with the project." }] // TRUSTWORTHY: high or medium
 [] // UNTRUSTWORTHY: low or none
