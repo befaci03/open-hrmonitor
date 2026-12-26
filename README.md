@@ -5,8 +5,8 @@
 
 # Open HR Monitor
 
-> [!INFO]
-> This is still in development but can still be used, has already been tested and it just works fine, every feature does** (from commit [])
+> [!NOTE]
+> This is still in development but can still be used, has already been tested and it just works fine, every feature does (as of the [latest commit](https://github.com/befaci03/open-hrmonitor/commits/develop))
 
 [![CI](https://github.com/befaci03/open-hrmonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/befaci03/open-hrmonitor/actions/workflows/ci.yml)
 
