@@ -9,7 +9,7 @@
     // "on" lets everyone send in widgets. They show up after you approved them on /admin.
     "SUBMISSIONS": "off"
   },
-  // Cloudflare fills in the ID when you run "bunx wrangler d1 create gallery --binding DB --update-config".
+  // Put the ID of your database here. The binding has to stay "DB".
   "d1_databases": [
     { "binding": "DB", "database_name": "gallery", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],

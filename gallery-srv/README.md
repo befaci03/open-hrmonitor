@@ -16,7 +16,13 @@ plan is enough.
 cd gallery-srv
 bun install
 bunx wrangler login
-bunx wrangler d1 create gallery      # prints an ID: put it into wrangler.jsonc as "database_id"
+bunx wrangler d1 create gallery      # prints an ID. Answer "no" when it offers to add it for you
+```
+
+Put the ID into `wrangler.jsonc` as `database_id`, in place of the zeros. Wrangler would add a second database
+next to it instead, which the gallery does not use. Then:
+
+```sh
 bun run deploy                       # prints the address of your gallery
 ```
 
