@@ -1,0 +1,22 @@
+{
+  "name": "open-hrmonitor",
+  "version": "0.1.0",
+  "description": "Follow a heart rate from Open HR Monitor, live",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/befaci03/open-hrmonitor.git", "directory": "sdk/npm" },
+  "keywords": ["heart-rate", "obs", "stream", "websocket", "webrtc"],
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc",
+    "test": "bun test",
+    "prepack": "bun run build"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.2",
+    "typescript": "7.1.2"
+  }
+}

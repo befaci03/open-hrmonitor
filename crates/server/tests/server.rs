@@ -1060,6 +1060,41 @@ async fn compressed_and_binary_protocols_say_the_same() {
 }
 
 #[tokio::test]
+async fn the_sdk_protocol_is_binary_or_text_that_means_the_same() {
+    use hrm_server::packed::{from_base91, to_base91};
+    let server = Server::ready().await;
+    let (mut watch, ..) = server.pair().await;
+    watch.send(json!({ "type": "hr", "bpm": 88 })).await;
+    let integration = server.integrate(json!({ "kind": "custom", "protocol": "sdk", "signals": true })).await;
+    let path = format!("/ws/integration/{}", integration["token"].as_str().unwrap());
+    let then = json!([{ "type": "integration", "integration_id": integration["id"], "name": "ok", "text": "{bpm}" }]);
+    server.automate(&on_signal(&integration, then)).await;
+
+    for as_text in [false, true] {
+        let mut app = server.connect(&format!("{path}{}", if as_text { "?text" } else { "" })).await;
+        let next = async |app: &mut Socket| loop {
+            match app.0.next().await.unwrap().unwrap() {
+                Message::Binary(frame) if !as_text => return frame.to_vec(),
+                Message::Text(text) if as_text => return from_base91(&text).unwrap(),
+                Message::Ping(_) => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        let message =
+            |frame: &[u8]| if as_text { Message::text(to_base91(frame)) } else { Message::binary(frame.to_vec()) };
+        assert_eq!(next(&mut app).await[..6], *b"\x01\x01\x03App");
+        let reading = next(&mut app).await;
+        assert_eq!((reading[0], reading[3], reading.len() < 14), (2, 88, true), "{reading:?}");
+        app.0.send(message(b"\x12")).await.unwrap();
+        assert_eq!(next(&mut app).await, [6]);
+        app.0.send(message(b"\x11\x02go")).await.unwrap();
+        assert_eq!(next(&mut app).await, b"\x04\x02ok\x0288");
+        app.0.send(message(b"\xffnonsense")).await.unwrap();
+        assert_eq!(next(&mut app).await[0], 5);
+    }
+}
+
+#[tokio::test]
 async fn a_stream_deck_has_a_link_of_its_own() {
     let server = Server::ready().await;
     let mut widget = server.create_widget(json!({ "name": "Stream" })).await;

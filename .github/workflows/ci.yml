@@ -58,6 +58,26 @@ jobs:
       - run: bun run check
       - run: bun test
 
+  sdk:
+    name: Libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile && bun run build && bun test
+        working-directory: sdk/npm
+      - run: go vet ./... && go test -race ./...
+        working-directory: sdk/go
+      - run: dotnet run --project Tests
+        working-directory: sdk/csharp
+      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install . && /tmp/venv/bin/python -m unittest discover -s tests
+        working-directory: sdk/python
+      - run: bun test
+        working-directory: sdk/c
+
   # The same commands as in the README, so they keep working.
   build:
     name: Everything, with CMake

@@ -25,6 +25,16 @@ updates:
       gallery:
         patterns: ["*"]
 
+  - package-ecosystem: bun
+    directory: /sdk/npm
+    target-branch: develop
+    schedule: { interval: monthly }
+
+  - package-ecosystem: gomod
+    directory: /sdk/go
+    target-branch: develop
+    schedule: { interval: monthly }
+
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop

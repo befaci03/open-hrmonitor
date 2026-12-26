@@ -43,7 +43,7 @@ after Samsung Health synced it. That is enough for a history, but not for a live
 | **Install on** | [Galaxy Watch and Wear OS](android/wear/README.md), [Android phone](android/mobile/README.md), [older Galaxy watches](tizen/README.md), [OpenDeck](plugins/opendeck/README.md) |
 | **Design** | [Widgets, with recipes to copy](docs/WIDGETS.md) |
 | **Automate** | [When your heart races, switch the scene, the lights or anything else](docs/AUTOMATIONS.md) |
-| **Connect** | [Streamer.bot, Home Assistant and scripts](docs/INTEGRATIONS.md) |
+| **Connect** | [Streamer.bot, Home Assistant and scripts](docs/INTEGRATIONS.md), or [your own app](docs/SDK.md) |
 | **Run** | [Server, autostart, backups, remote access](docs/SERVER.md) and [the dashboard](docs/DASHBOARD.md) |
 | **Fix** | [If something does not work](docs/TROUBLESHOOTING.md) |
 | **Build on it** | [Working on the code](docs/DEVELOPMENT.md), [protocol](docs/PROTOCOL.md), [ideas](docs/IDEAS.md) |
@@ -170,6 +170,7 @@ Found a hole? Please [report it privately](SECURITY.md).
 | `tizen` | App for older Galaxy watches |
 | `plugins/opendeck` | OpenDeck plugin |
 | `.agents/skills` | Setup guide for coding agents. `.claude/skills` points Claude Code to it. |
+| `sdk` | Libraries for your own apps: npm, Go, C#, Python, Rust and C |
 | `assets/brand` | Logo and banner, and the script that makes all icons from them |
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how it fits together and where to add things.

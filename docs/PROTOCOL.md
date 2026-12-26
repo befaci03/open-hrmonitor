@@ -148,6 +148,7 @@ Connecting again then fails with 404. Up to 20 apps can share a link.
 | Protocol | You get | You send |
 | --- | --- | --- |
 | JSON | Text | Text |
+| SDK | [Small binary frames](SDK.md#the-format) | The same |
 | JSON+msgpack | Binary, one msgpack map per message | msgpack or JSON text |
 | JSON+zlib-stream | Binary, one zlib stream for the whole connection | JSON text |
 
@@ -162,7 +163,8 @@ def on_message(data: bytes):
 ```
 
 **WebRTC**, `/rtc/{token}`: open a data channel, wait until the candidates are in your offer and send it with
-POST. The answer comes back with status 201. Messages are JSON text on every channel you open.
+POST. The answer comes back with status 201. Messages are JSON text on every channel you open, or
+[small binary frames](SDK.md#the-format) with SDK Protocol WebRTC.
 
 ```js
 const peer = new RTCPeerConnection();

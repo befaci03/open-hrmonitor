@@ -1,0 +1,163 @@
+{
+  "from_app": [
+    {
+      "base91": "5IM<h>A",
+      "hex": "1103626f6f",
+      "message": {
+        "name": "boo",
+        "type": "signal"
+      }
+    },
+    {
+      "base91": "SA",
+      "hex": "12",
+      "message": {
+        "type": "ping"
+      }
+    }
+  ],
+  "nonsense": [
+    "",
+    "7f01",
+    "02",
+    "0220018001",
+    "0405646f",
+    "05ffffffffffffffffffff01"
+  ],
+  "to_app": [
+    {
+      "base91": ";C:\"9)im@JB*ufM\"PB/JyK[W&l$x;s;]](klvpO)>2oa,$z1}<Ld,$]Qk^$k,Xa:5+rNMR!0T\"JRYz14Ti6aLg~<A",
+      "hex": "0101094cc3a46d7020e299a500aa01be013c46505a5b8def2fae8fe0a526ec7430e0344b075761726d2d7570054c69676874084d6f6465726174650448617264074d6178696d756d",
+      "message": {
+        "alert_high": 170,
+        "alert_low": 0,
+        "name": "Lämp ♥",
+        "type": "hello",
+        "version": 1,
+        "zones": {
+          "colors": [
+            "#5b8def",
+            "#2fae8f",
+            "#e0a526",
+            "#ec7430",
+            "#e0344b"
+          ],
+          "limits": [
+            60,
+            70,
+            80,
+            90
+          ],
+          "max_hr": 190,
+          "names": [
+            "Warm-up",
+            "Light",
+            "Moderate",
+            "Hard",
+            "Maximum"
+          ]
+        }
+      }
+    },
+    {
+      "base91": ",hJAy\"74yR95PcEH",
+      "hex": "022c01800147688f01a4032a50",
+      "message": {
+        "age_ms": 420,
+        "alert": null,
+        "avg": 104,
+        "battery": 80,
+        "bpm": 128,
+        "device_id": 1,
+        "hrv": 42,
+        "max": 143,
+        "min": 71,
+        "percent": 67,
+        "type": "reading",
+        "zone": 2,
+        "zone_color": "#2fae8f",
+        "zone_name": "Light"
+      }
+    },
+    {
+      "base91": "8yO80kmneSkC[9g{qA",
+      "hex": "0252ac02b4014768b4018095f52a",
+      "message": {
+        "age_ms": 90000000,
+        "alert": "high",
+        "avg": 104,
+        "battery": null,
+        "bpm": 180,
+        "device_id": 300,
+        "hrv": null,
+        "max": 180,
+        "min": 71,
+        "percent": 95,
+        "type": "reading",
+        "zone": 5,
+        "zone_color": "#e0344b",
+        "zone_name": "Maximum"
+      }
+    },
+    {
+      "base91": "J7IALOfrO\"ZBAA",
+      "hex": "0215012828688f01a40300",
+      "message": {
+        "age_ms": 420,
+        "alert": "low",
+        "avg": 104,
+        "battery": null,
+        "bpm": 40,
+        "device_id": 1,
+        "hrv": 0,
+        "max": 143,
+        "min": 40,
+        "percent": 21,
+        "type": "reading",
+        "zone": 1,
+        "zone_color": "#5b8def",
+        "zone_name": "Warm-up"
+      }
+    },
+    {
+      "base91": "DA",
+      "hex": "03",
+      "message": {
+        "type": "idle"
+      }
+    },
+    {
+      "base91": "bLc<8=s6FR7t8Y{Q~FDkp",
+      "hex": "0404646f6e650a61742031323020e299a5",
+      "message": {
+        "name": "done",
+        "text": "at 120 ♥",
+        "type": "event"
+      }
+    },
+    {
+      "base91": "bLB=8=ZvcA&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQVn?aFhq<)1K&_7vQV",
+      "hex": "04046c6f6e67c8017878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+      "message": {
+        "name": "long",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "type": "event"
+      }
+    },
+    {
+      "base91": "RcbHh>4C4!}=h.F",
+      "hex": "050a536c6f7720646f776e2e",
+      "message": {
+        "message": "Slow down.",
+        "type": "error"
+      }
+    },
+    {
+      "base91": "GA",
+      "hex": "06",
+      "message": {
+        "type": "pong"
+      }
+    }
+  ]
+}

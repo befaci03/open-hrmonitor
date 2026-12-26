@@ -746,7 +746,7 @@ input[type="color"] {
 }
 
 .settings select {
-  max-width: 320px;
+  max-width: min(100%, 380px);
 }
 
 .legend-aside {

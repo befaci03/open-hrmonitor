@@ -10,6 +10,7 @@ pub mod integrations;
 pub mod network;
 pub mod obs;
 pub mod online;
+pub mod packed;
 pub mod pictures;
 pub mod rtc;
 pub mod rules;

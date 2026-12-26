@@ -13,7 +13,8 @@ device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, wid
 - **Automations**: `rules.rs` decides when, without any side effects, so it is easy to test.
   `automations.rs` listens to the hub and does things, `obs.rs` talks to OBS.
 - **Integrations**: `integrations.rs` holds the conversation with an app and the WebSocket protocols,
-  `rtc.rs` does the same over WebRTC, and `discord.rs` talks to the Discord app.
+  `rtc.rs` does the same over WebRTC, and `discord.rs` talks to the Discord app. `packed.rs` is the format of the
+  [SDK protocol](SDK.md), which the libraries in `sdk` speak.
 - **A widget is a layout**: a canvas with elements. Default styles are turned into one on the server
   (`Preset::layout`), so the two renderers only ever draw layouts: `widget-view.js`, `drawers.js`,
   `paint.js` and `motion.js` in browsers, and `render.rs`, `paint.rs` and `motion.rs` on keys.
@@ -34,7 +35,8 @@ cargo run -p hrm-server -- --data-dir /tmp/hrm      # reads web/ from disk, just
 cargo run -p hrm-simulator -- --code 123456
 ```
 
-A separate `--data-dir` keeps your own data out of it.
+A separate `--data-dir` keeps your own data out of it. `make run` does the same, and `make help` lists the other
+shortcuts. They only call CMake, Cargo, Gradle and Bun, so on Windows use the commands on this page.
 
 ## Test
 
@@ -45,6 +47,7 @@ cargo clippy --workspace --all-targets
 cargo fmt --all
 cd android && ./gradlew test                         # Kotlin
 cd gallery-srv && bun install && bun test            # gallery server
+make test-sdk                                        # libraries for other apps
 ```
 
 The tests in `crates/server/tests` start a real server and talk to it like a watch or a browser would.
@@ -68,6 +71,20 @@ The apps are left out unless the repository has a key to sign them, as secrets u
 
 Make a keystore with `keytool -genkeypair -v -keystore hrmonitor.jks -alias hrmonitor -keyalg RSA -keysize 4096
 -validity 10000`, and **keep a copy somewhere safe**. Without it, nobody can update the apps they have.
+
+## Publish the libraries
+
+Each library in `sdk` has a version of its own, and none are in a registry yet. Once one is, change the **Install**
+section of its README and the note in [SDK.md](SDK.md).
+
+| Library | From its folder | Version in |
+| --- | --- | --- |
+| npm | `bun publish` | `package.json` |
+| Python | `uv build && uv publish` | `pyproject.toml` |
+| Rust | `cargo publish` | `Cargo.toml` |
+| C# | `dotnet pack OpenHrMonitor -o out && dotnet nuget push out/*.nupkg --source nuget.org` | `OpenHrMonitor.csproj` |
+| Go | `git tag sdk/go/v0.1.0`, then push the tag | The tag |
+| C | Nothing to publish, people copy the two files | |
 
 ## Build options
 
@@ -108,6 +125,11 @@ translate the values, not the keys. `{0}` is where a value goes. Entries with `o
 and may have the other [plural forms](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules)
 of the language too. Then add it to `LANGUAGES` in `web/assets/i18n.js`. Whatever you leave out shows up in English,
 and `bun tools/locales.ts` says what is missing. Errors from the server are only in English.
+
+**Something in the SDK protocol**: change `packed.rs` and run `HRM_UPDATE_VECTORS=1 cargo test -p hrm-server packed`,
+which writes new examples to `sdk/vectors.json`. Then teach it to every library in `sdk`, whose tests read that file.
+New fields go to the end of a message, where older libraries skip them. For anything else, raise
+`PROTOCOL_VERSION`.
 
 **An icon or the banner**: change the drawings in `assets/brand` and run `bun assets/brand/render.ts`. It
 makes the favicon, the app icon and the banners. The Android icons are the same drawing, copied into
