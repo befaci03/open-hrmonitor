@@ -1315,7 +1315,7 @@ dependencies = [
  "directories",
  "flate2",
  "futures-util",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "hrm-protocol",
  "if-addrs",
  "jxl-oxide",
