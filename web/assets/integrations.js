@@ -11,7 +11,7 @@ const KINDS = {
   custom: {
     label: t("Custom"),
     about: t("For your own programs, bots and lights. They get every reading and can start automations."),
-    start: () => ({ kind: "custom", protocol: "json", signals: true }),
+    start: () => ({ kind: "custom", protocol: "sdk", signals: true }),
   },
   discord: {
     label: t("Discord status"),
@@ -20,13 +20,17 @@ const KINDS = {
   },
 };
 const PROTOCOLS = [
+  ["sdk", t("SDK Protocol WebSockets (recommended)")],
+  ["sdk_webrtc", t("SDK Protocol WebRTC")],
   ["json", "WebSockets JSON"],
   ["msgpack", "WebSockets JSON+msgpack"],
   ["zlib_stream", "WebSockets JSON+zlib-stream"],
   ["webrtc", "WebRTC"],
 ];
 const PROTOCOL_NOTES = {
-  json: t("Plain text. The easiest one to start with."),
+  sdk: t("For our libraries: npm, Go, C#, Python, Rust and C. They connect again by themselves, and a reading takes only 13 bytes."),
+  sdk_webrtc: t("The same over WebRTC, for web pages that use our npm package."),
+  json: t("Plain text. The easiest one without a library."),
   msgpack: t("Binary messages, a little smaller. You send msgpack as well."),
   zlib_stream: t("All messages form one compressed stream, which makes them several times smaller. You send plain JSON."),
   webrtc: t("For web pages and games. Send your offer as text with POST, and the answer comes back."),
@@ -37,7 +41,7 @@ const socketBase = () => location.origin.replace(/^http/, "ws");
 /** Link to paste into the app, depending on what it speaks. */
 export function linkOf({ token, config }) {
   if (config.kind === "deck") return `${location.origin}/w/${token}`;
-  if (config.kind === "custom") return config.protocol === "webrtc" ? `${location.origin}/rtc/${token}` : `${socketBase()}/ws/integration/${token}`;
+  if (config.kind === "custom") return config.protocol.endsWith("webrtc") ? `${location.origin}/rtc/${token}` : `${socketBase()}/ws/integration/${token}`;
   return "";
 }
 
@@ -174,7 +178,9 @@ export async function integrationPage(main, context, id, signal) {
     const link = linkOf(known);
     const intro = {
       deck: t("Paste this link into “Widget link, all keys” in the settings of any key."),
-      custom: t("Connect your app to this link. docs/INTEGRATIONS.md has examples and lists all messages."),
+      custom: known.config.protocol?.startsWith("sdk")
+        ? t("Pass this link to the library. docs/SDK.md lists them, with an example for each.")
+        : t("Connect your app to this link. docs/INTEGRATIONS.md has examples and lists all messages."),
       discord: "",
     }[known.config.kind];
     links.replaceChildren(...(link ? [h(

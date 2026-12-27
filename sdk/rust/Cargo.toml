@@ -1,0 +1,27 @@
+[package]
+name = "open-hrmonitor"
+description = "Follow a heart rate from Open HR Monitor, live"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/befaci03/open-hrmonitor"
+readme = "README.md"
+keywords = ["heart-rate", "obs", "streaming", "websocket"]
+categories = ["api-bindings"]
+include = ["src/**", "README.md"]
+
+[features]
+default = ["client"]
+# Without it, only the format is left, for a transport of your own.
+client = ["dep:futures-util", "dep:tokio", "dep:tokio-tungstenite"]
+# For wss:// links.
+tls = ["client", "tokio-tungstenite/rustls-tls-webpki-roots"]
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"], optional = true }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"], optional = true }
+tokio-tungstenite = { version = "0.28", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }

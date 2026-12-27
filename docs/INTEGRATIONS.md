@@ -28,16 +28,22 @@ Whoever has a link can follow your heart rate. **Create a new link** locks every
 
 ### Custom
 
-Messages are the same with every protocol. [PROTOCOL.md](PROTOCOL.md#integrations) lists them.
+The easiest way is one of [our libraries](SDK.md), for JavaScript, Go, C#, Python, Rust and C. They keep the
+connection going and hand you finished readings.
+
+Without a library, choose one of the others. Messages are the same with every protocol, and
+[PROTOCOL.md](PROTOCOL.md#integrations) lists them.
 
 | Protocol | Good for |
 | --- | --- |
-| **WebSockets JSON** | Nearly everything. Start here. |
+| **SDK Protocol WebSockets** | [Our libraries](SDK.md), and the least traffic: 13 bytes for a reading |
+| **SDK Protocol WebRTC** | Web pages with [our npm package](../sdk/npm/README.md) |
+| **WebSockets JSON** | Everything else. Start here without a library. |
 | **WebSockets JSON+msgpack** | Programs that already use msgpack |
-| **WebSockets JSON+zlib-stream** | The least traffic: a reading takes a fraction of its size |
+| **WebSockets JSON+zlib-stream** | JSON with little traffic: a reading takes a fraction of its size |
 | **WebRTC** | Web pages and games that want data channels |
 
-With [Bun](https://bun.sh), or in any browser:
+**WebSockets JSON** with [Bun](https://bun.sh), or in any browser:
 
 ```js
 const socket = new WebSocket("ws://localhost:7373/ws/integration/<token>");

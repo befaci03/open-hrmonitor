@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -26,7 +26,7 @@ use crate::db;
 use crate::discord;
 use crate::error::{ApiError, ApiResult};
 use crate::hub::{Current, Event};
-use crate::{AppState, now_ms, rtc};
+use crate::{AppState, now_ms, packed, rtc};
 
 const MAX_INTEGRATIONS: i64 = 30;
 /// Apps that use the same link at the same time.
@@ -40,6 +40,9 @@ const PROTOCOL_VERSION: u8 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
+    /// Our own binary format, which the libraries in `sdk/` speak. See [`packed`].
+    Sdk,
+    SdkWebrtc,
     Json,
     Msgpack,
     ZlibStream,
@@ -281,6 +284,9 @@ pub fn signal(state: &AppState, integration_id: i64, name: &str) -> bool {
 // WebSockets
 
 enum Encoder {
+    Packed,
+    /// For what lies in between and only lets text through.
+    PackedText,
     Json,
     Msgpack,
     /// All messages are one long stream, which makes similar ones tiny.
@@ -288,18 +294,26 @@ enum Encoder {
 }
 
 impl Encoder {
-    fn new(protocol: Protocol) -> Option<Self> {
+    fn new(protocol: Protocol, as_text: bool) -> Option<Self> {
         match protocol {
+            Protocol::Sdk if as_text => Some(Self::PackedText),
+            Protocol::Sdk => Some(Self::Packed),
             Protocol::Json => Some(Self::Json),
             Protocol::Msgpack => Some(Self::Msgpack),
             Protocol::ZlibStream => Some(Self::Zlib(Box::new(Compress::new(Compression::default(), true)))),
-            Protocol::Webrtc => None,
+            Protocol::Webrtc | Protocol::SdkWebrtc => None,
         }
     }
 
     fn encode(&mut self, message: &Value) -> Option<Message> {
+        match self {
+            Self::Packed => return packed::pack(message).map(|frame| Message::Binary(frame.into())),
+            Self::PackedText => return packed::pack(message).map(|frame| Message::text(packed::to_base91(&frame))),
+            _ => {}
+        }
         let text = message.to_string();
         match self {
+            Self::Packed | Self::PackedText => None,
             Self::Json => Some(Message::text(text)),
             Self::Msgpack => rmp_serde::to_vec(message).ok().map(|bytes| Message::Binary(bytes.into())),
             Self::Zlib(stream) => {
@@ -320,12 +334,18 @@ impl Encoder {
     }
 }
 
-fn decode(message: &Message) -> Option<Value> {
-    match message {
+/// Whatever is not readable gets the usual answer to nonsense.
+fn decode(protocol: Protocol, message: &Message) -> Value {
+    let read = match message {
+        Message::Text(text) if protocol == Protocol::Sdk => {
+            packed::from_base91(text).and_then(|frame| packed::unpack(&frame))
+        }
+        Message::Binary(frame) if protocol == Protocol::Sdk => packed::unpack(frame),
         Message::Text(text) => serde_json::from_str(text).ok(),
         Message::Binary(bytes) => rmp_serde::from_slice(bytes).ok(),
         _ => None,
-    }
+    };
+    read.unwrap_or_default()
 }
 
 /// Find the integration behind a link and the protocol it was set up for.
@@ -341,19 +361,32 @@ async fn custom(state: &AppState, token: String) -> ApiResult<(Integration, Prot
     }
 }
 
+#[derive(Deserialize)]
+pub struct Wishes {
+    /// Send the frames of the SDK protocol as text.
+    text: Option<String>,
+}
+
 pub async fn websocket(
     State(state): State<AppState>,
     Path(token): Path<String>,
+    Query(wishes): Query<Wishes>,
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     let (integration, protocol) = custom(&state, token).await?;
-    let encoder = Encoder::new(protocol)
+    let encoder = Encoder::new(protocol, wishes.text.is_some())
         .ok_or_else(|| ApiError::bad_request("This integration uses WebRTC. Send your offer to /rtc/… instead."))?;
     let upgrade = upgrade.max_message_size(16 * 1024).max_frame_size(16 * 1024);
-    Ok(upgrade.on_upgrade(move |socket| over_websocket(state, integration, encoder, socket)))
+    Ok(upgrade.on_upgrade(move |socket| over_websocket(state, integration, protocol, encoder, socket)))
 }
 
-async fn over_websocket(state: AppState, integration: Integration, mut encoder: Encoder, mut socket: WebSocket) {
+async fn over_websocket(
+    state: AppState,
+    integration: Integration,
+    protocol: Protocol,
+    mut encoder: Encoder,
+    mut socket: WebSocket,
+) {
     let (outbox, mut outgoing) = mpsc::channel(16);
     let (incoming, inbox) = mpsc::channel(16);
     tokio::spawn(converse(state, integration, outbox, inbox));
@@ -374,12 +407,10 @@ async fn over_websocket(state: AppState, integration: Integration, mut encoder: 
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 Some(Ok(message)) => {
                     last_heard = Instant::now();
-                    if matches!(message, Message::Text(_) | Message::Binary(_)) {
-                        // Whatever is not readable gets the usual answer to nonsense.
-                        let message = decode(&message).unwrap_or_default();
-                        if incoming.try_send(message).is_err() {
-                            return;
-                        }
+                    if matches!(message, Message::Text(_) | Message::Binary(_))
+                        && incoming.try_send(decode(protocol, &message)).is_err()
+                    {
+                        return;
                     }
                 }
             },
@@ -395,12 +426,18 @@ async fn over_websocket(state: AppState, integration: Integration, mut encoder: 
 /// Take a WebRTC offer and answer it. Readings then arrive on every data channel that the app opens.
 pub async fn webrtc(State(state): State<AppState>, Path(token): Path<String>, offer: String) -> ApiResult<Response> {
     let (integration, protocol) = custom(&state, token).await?;
-    if protocol != Protocol::Webrtc {
-        return Err(ApiError::bad_request("This integration uses WebSockets. Connect to /ws/integration/… instead."));
-    }
+    let wire = match protocol {
+        Protocol::Webrtc => rtc::JSON,
+        Protocol::SdkWebrtc => rtc::PACKED,
+        _ => {
+            let hint = "This integration uses WebSockets. Connect to /ws/integration/… instead.";
+            return Err(ApiError::bad_request(hint));
+        }
+    };
     let (outbox, outgoing) = mpsc::channel(16);
     let (incoming, inbox) = mpsc::channel(16);
-    let answer = rtc::accept(&offer, state.options.listen, outgoing, incoming).await.map_err(ApiError::bad_request)?;
+    let answer =
+        rtc::accept(&offer, state.options.listen, wire, outgoing, incoming).await.map_err(ApiError::bad_request)?;
     tokio::spawn(converse(state, integration, outbox, inbox));
     Ok((StatusCode::CREATED, [("Content-Type", "application/sdp")], answer).into_response())
 }
@@ -562,7 +599,7 @@ mod tests {
 
     #[test]
     fn messages_survive_a_compressed_stream() {
-        let mut encoder = Encoder::new(Protocol::ZlibStream).unwrap();
+        let mut encoder = Encoder::new(Protocol::ZlibStream, false).unwrap();
         let mut reader = Decompress::new(true);
         let long = "x1y2".repeat(3000);
         let mut sizes = Vec::new();

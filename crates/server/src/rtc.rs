@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Duration, sleep_until, timeout};
 
 use crate::network::reachable_addresses;
+use crate::packed;
 
 const MAX_OFFER: usize = 20_000;
 const MAX_CHANNELS: usize = 8;
@@ -21,8 +22,24 @@ const MAX_CHANNELS: usize = 8;
 const PACKET: usize = 2000;
 const CONNECT_WITHIN: Duration = Duration::from_secs(20);
 
+/// How messages look on the way.
+#[derive(Clone, Copy)]
+pub struct Wire {
+    is_binary: bool,
+    encode: fn(&Value) -> Option<Vec<u8>>,
+    decode: fn(&[u8]) -> Option<Value>,
+}
+
+pub const JSON: Wire = Wire {
+    is_binary: false,
+    encode: |message| Some(message.to_string().into_bytes()),
+    decode: |bytes| serde_json::from_slice(bytes).ok(),
+};
+pub const PACKED: Wire = Wire { is_binary: true, encode: packed::pack, decode: packed::unpack };
+
 struct Peer {
     rtc: Rtc,
+    wire: Wire,
     sockets: Vec<Arc<UdpSocket>>,
     packets: mpsc::Receiver<(SocketAddr, SocketAddr, Vec<u8>)>,
     channels: Vec<ChannelId>,
@@ -34,6 +51,7 @@ struct Peer {
 pub async fn accept(
     offer: &str,
     listen: SocketAddr,
+    wire: Wire,
     outgoing: mpsc::Receiver<Value>,
     incoming: mpsc::Sender<Value>,
 ) -> Result<String, &'static str> {
@@ -80,7 +98,7 @@ pub async fn accept(
         return Err("This computer has no network address to offer.");
     }
     let answer = rtc.sdp_api().accept_offer(offer).map_err(|_| BAD_OFFER)?.to_sdp_string();
-    let peer = Peer { rtc, sockets, packets, channels: Vec::new(), waiting: Vec::new() };
+    let peer = Peer { rtc, wire, sockets, packets, channels: Vec::new(), waiting: Vec::new() };
     tokio::spawn(async move {
         if let Err(error) = peer.run(outgoing, incoming).await {
             tracing::debug!("a WebRTC connection ended: {error}");
@@ -112,7 +130,7 @@ impl Peer {
                         }
                     }
                     Output::Event(Event::ChannelData(data)) => {
-                        let message = serde_json::from_slice(&data.data).unwrap_or_default();
+                        let message = (self.wire.decode)(&data.data).unwrap_or_default();
                         if incoming.try_send(message).is_err() {
                             return Ok(());
                         }
@@ -153,10 +171,10 @@ impl Peer {
     }
 
     fn send(&mut self, message: &Value) {
-        let text = message.to_string();
+        let Some(bytes) = (self.wire.encode)(message) else { return };
         for id in &self.channels {
             if let Some(mut channel) = self.rtc.channel(*id) {
-                let _ = channel.write(false, text.as_bytes());
+                let _ = channel.write(self.wire.is_binary, &bytes);
             }
         }
     }

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "open-hrmonitor"
+version = "0.1.0"
+description = "Follow a heart rate from Open HR Monitor, live"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = ["websockets>=14"]
+keywords = ["heart-rate", "obs", "stream", "websocket"]
+
+[project.urls]
+Repository = "https://github.com/befaci03/open-hrmonitor"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/open_hrmonitor"]

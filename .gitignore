@@ -3,7 +3,7 @@ CMakeCache.txt
 CMakeFiles
 CMakeScripts
 Testing
-Makefile
+/build*/**/Makefile
 cmake_install.cmake
 install_manifest.txt
 compile_commands.json
@@ -31,3 +31,6 @@ android/**/build/
 # Tizen
 tizen/.buildResult/
 *.wgt
+
+# Cloudflare, when Wrangler is started from here
+.wrangler/

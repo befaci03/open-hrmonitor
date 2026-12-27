@@ -321,7 +321,7 @@ hrm.onReading(({ max }) => {
 pictures and sounds, but never the links, so you can share the file or **Import** it on another server.
 
 **Gallery** has widgets that other people made. Choose where they come from under
-[Settings, Online](DASHBOARD.md#online), starting with our own gallery. **Add to my widgets** makes a copy that
+[Settings, Online](DASHBOARD.md#online), starting with the official gallery. **Add to my widgets** makes a copy that
 you can change however you like. **Share in a gallery**, on the page of a widget, sends yours to a gallery that
 takes them. Only the design and its files are sent. You can also [run your own](../gallery-srv/README.md).
 

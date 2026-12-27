@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Some ideas are [already written down](https://github.com/befaci03/open-hrmonitor/blob/main/docs/IDEAS.md).
+        Some ideas are [already written down](https://github.com/befaci03/open-hrmonitor/blob/develop/docs/IDEAS.md).
         If yours is there, say that you want it.
   - type: textarea
     id: goal

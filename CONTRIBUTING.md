@@ -23,6 +23,10 @@ For something big, open an issue first, so that you do not build it for nothing.
 - Texts say what happens and what to do, in words your viewers would understand.
 - Nothing leaves the computer unless the owner asked for it.
 
+## Bump to main scheme
+
+`develop` is the unstable branch, `v1-main` is the beta branch and the latest `{major}.{minor}` version is the release branch
+
 ## Security
 
 Please [report holes privately](SECURITY.md).
