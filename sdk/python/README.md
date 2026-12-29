@@ -32,8 +32,6 @@ The loop goes on through interruptions, and a `Hello` with zones and limits says
 
 ## Install
 
-Until it is on PyPI:
-
 ```sh
-pip install "open-hrmonitor @ git+https://github.com/befaci03/open-hrmonitor#subdirectory=sdk/python"
+pip install open-hrmonitor
 ```

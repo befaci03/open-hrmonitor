@@ -25,8 +25,6 @@ zones and limits. `new HeartRate(link, text: true)` helps where binary messages 
 
 ## Install
 
-Until it is on NuGet, reference the project from the repository:
-
 ```sh
-dotnet add reference path/to/open-hrmonitor/sdk/csharp/OpenHrMonitor
+dotnet add package OpenHrMonitor
 ```

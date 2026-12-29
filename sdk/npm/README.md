@@ -38,10 +38,6 @@ Browsers only let pages from `https` or `localhost` reach a server at home.
 
 ## Install
 
-Until it is on npm, build it from the repository:
-
 ```sh
-cd sdk/npm && bun install && bun run build && bun pm pack
+bun add open-hrmonitor      # or: npm install open-hrmonitor
 ```
-
-Then add the file that this makes to your project, with `bun add ./open-hrmonitor-0.1.0.tgz`.

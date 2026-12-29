@@ -3,16 +3,14 @@
 Libraries that follow your heart rate live, for programs of your own. They connect again by themselves when the
 line breaks, work out zones and colors, and can start your automations.
 
-| Language | Library |
-| --- | --- |
-| JavaScript and TypeScript, in browsers, Bun and Node.js | [sdk/npm](../sdk/npm/README.md) |
-| Go | [sdk/go](../sdk/go/README.md) |
-| C# | [sdk/csharp](../sdk/csharp/README.md) |
-| Python | [sdk/python](../sdk/python/README.md) |
-| Rust | [sdk/rust](../sdk/rust/README.md) |
-| C and C++ | [sdk/c](../sdk/c/README.md), two files to copy |
-
-They are not in the package registries yet, so each page says how to use them from this repository.
+| Language | Library | Install |
+| --- | --- | --- |
+| JavaScript and TypeScript, in browsers, Bun and Node.js | [sdk/npm](../sdk/npm/README.md) | `bun add open-hrmonitor`, from [npm](https://www.npmjs.com/package/open-hrmonitor) |
+| Go | [sdk/go](../sdk/go/README.md) | `go get github.com/befaci03/open-hrmonitor/sdk/go` |
+| C# | [sdk/csharp](../sdk/csharp/README.md) | `dotnet add package OpenHrMonitor`, from [NuGet](https://www.nuget.org/packages/OpenHrMonitor) |
+| Python | [sdk/python](../sdk/python/README.md) | `pip install open-hrmonitor`, from [PyPI](https://pypi.org/project/open-hrmonitor/) |
+| Rust | [sdk/rust](../sdk/rust/README.md) | `cargo add open-hrmonitor`, from [crates.io](https://crates.io/crates/open-hrmonitor) |
+| C and C++ | [sdk/c](../sdk/c/README.md) | Copy two files |
 
 ## Get a link
 

@@ -75,8 +75,8 @@ Make a keystore with `keytool -genkeypair -v -keystore hrmonitor.jks -alias hrmo
 
 ## Publish the libraries
 
-Each library in `sdk` has a version of its own, and none are in a registry yet. Once one is, change the **Install**
-section of its README and the note in [SDK.md](SDK.md).
+Each library in `sdk` has a version of its own. A published version cannot be changed anymore, not even its README,
+so raise the number first.
 
 | Library | From its folder | Version in |
 | --- | --- | --- |

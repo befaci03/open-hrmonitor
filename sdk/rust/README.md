@@ -34,9 +34,7 @@ handle to send signals from elsewhere. `Options { text: true }` helps where bina
 
 ## Install
 
-Until it is on crates.io:
-
 ```sh
-cargo add open-hrmonitor --git https://github.com/befaci03/open-hrmonitor
+cargo add open-hrmonitor
 cargo add tokio --features macros,rt-multi-thread
 ```
