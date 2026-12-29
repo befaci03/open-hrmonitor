@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler d1 migrations apply gallery --local && wrangler dev",
-    "deploy": "wrangler d1 migrations apply gallery --remote && wrangler deploy",
+    "deploy": "bun deploy.ts",
     "check": "tsc",
     "test": "bun test"
   },

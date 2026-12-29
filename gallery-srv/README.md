@@ -19,14 +19,15 @@ bunx wrangler login
 bunx wrangler d1 create gallery      # prints an ID. Answer "no" when it offers to add it for you
 ```
 
-Put the ID into `wrangler.jsonc` as `database_id`, in place of the zeros. Wrangler would add a second database
-next to it instead, which the gallery does not use. Then:
+Copy `wrangler.jsonc` to `wrangler.local.jsonc`. That one is yours: Git ignores it, and `bun run deploy` prefers it.
+Put the ID in there as `database_id`, in place of the zeros. Wrangler would add a second database next to it
+instead, which the gallery does not use. Then:
 
 ```sh
 bun run deploy                       # prints the address of your gallery
 ```
 
-Then set these in `wrangler.jsonc` and deploy again:
+Then set these in `wrangler.local.jsonc` and deploy again:
 
 | | |
 | --- | --- |
@@ -35,6 +36,8 @@ Then set these in `wrangler.jsonc` and deploy again:
 
 For an address of your own, on a domain that Cloudflare manages for you, deploy once with
 `bun run deploy --domain gallery.example.com`. Cloudflare sets up DNS and the certificate.
+
+After an update of this project, carry over what changed in `wrangler.jsonc`.
 
 ## Look at what people send in
 

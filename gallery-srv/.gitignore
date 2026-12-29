@@ -1,4 +1,8 @@
 node_modules/
-.wrangler/
-.dev.vars*
 public/assets/
+
+# Private: your settings, your secrets and the state of Wrangler
+wrangler.local.*
+.dev.vars*
+.env*
+.wrangler/
