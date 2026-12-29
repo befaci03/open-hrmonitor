@@ -1,0 +1,185 @@
+/* On top of the styles of the dashboard, which build.ts copies to assets/style.css. */
+.brand img {
+  width: 28px;
+  height: 28px;
+}
+
+.page-narrow {
+  max-width: 760px;
+}
+
+.panel-box {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+}
+
+.panel-box form {
+  display: grid;
+  gap: 16px;
+}
+
+.use-it {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--grid);
+  border-radius: 12px;
+  background:
+    linear-gradient(var(--grid-fine) 1px, transparent 1px) 0 0 / 100% 8px,
+    linear-gradient(90deg, var(--grid-fine) 1px, transparent 1px) 0 0 / 8px 100%,
+    var(--paper);
+}
+
+.use-it p {
+  flex: 1 1 280px;
+}
+
+.use-it code {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sheet);
+  font: 600 15px ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.card .row {
+  margin-top: 6px;
+}
+
+.has-code {
+  color: var(--warn);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.secret-code {
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--paper);
+  font: 700 20px/1.4 ui-monospace, monospace;
+  text-align: center;
+  user-select: all;
+}
+
+.code-input {
+  font: 700 22px/1.4 ui-monospace, monospace !important;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.sources .thumb {
+  flex: none;
+  width: 150px;
+  height: 90px;
+  padding: 10px;
+  font-size: 12px;
+}
+
+.sources li > div:not(.thumb) {
+  flex: 1;
+}
+
+.publish-look {
+  height: 220px;
+}
+
+/* Moderation */
+
+.reviews {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 20px;
+  padding: 18px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+}
+
+.review .thumb {
+  height: 190px;
+}
+
+.review-facts {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inside {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.inside pre {
+  max-height: 460px;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--paper);
+  font: 13px/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inside h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.uploads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.uploads img {
+  max-width: 140px;
+  max-height: 100px;
+  border-radius: 6px;
+  background: repeating-conic-gradient(#8d8d95 0 25%, #a9a9b0 0 50%) 0 0 / 20px 20px;
+}
+
+@media (width <= 760px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sources li:has(.thumb),
+  .people li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sources li:has(.thumb) > .button {
+    align-self: start;
+    margin-left: -10px;
+  }
+
+  .sources li .thumb {
+    width: 100%;
+    height: 130px;
+  }
+}
+
+form.panel-box {
+  max-width: 480px;
+}

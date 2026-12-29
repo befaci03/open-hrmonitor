@@ -31,7 +31,7 @@ Then set these in `wrangler.jsonc` and deploy again:
 | | |
 | --- | --- |
 | `GALLERY_NAME`, `GALLERY_DESCRIPTION` | What people see |
-| `SUBMISSIONS` | `on` lets everyone send in widgets |
+| `SUBMISSIONS` | `on` lets everyone create an account and send in widgets |
 
 For an address of your own, on a domain that Cloudflare manages for you, deploy once with
 `bun run deploy --domain gallery.example.com`. Cloudflare sets up DNS and the certificate.
@@ -44,13 +44,31 @@ Think of a long random token, such as the output of `openssl rand -hex 32`, and 
 bunx wrangler secret put ADMIN_TOKEN
 ```
 
-Open `/admin` on your gallery and enter it. **Look inside** shows what a widget contains, as text.
+Open `/admin` on your gallery and enter it. That starts a session of 12 hours, so the token is not kept in the
+browser. **Sign out everywhere** ends all of them, and so does another `ADMIN_TOKEN`.
+
+| | |
+| --- | --- |
+| **Waiting** | **Look inside** shows what a widget contains, as text. Then approve it, or turn it down with a reason that its maker can read |
+| **In the gallery** | **Take it down** works like turning it down |
+| **People** | Block somebody to lock them out and hide their widgets, or delete the account with everything in it |
 
 > [!WARNING]
 > Widgets with code see the heart rate of everyone who adds them and can send it elsewhere. Read all of it
-> before you approve one, and do not approve what you do not understand.
+> before you approve one, and do not approve what you do not understand. The page points out what looks like it
+> talks to the internet, but that can be hidden.
 
-At most 100 widgets wait for you at a time, each up to 1.5 MB, and a visitor can send in three per minute.
+## Accounts
+
+With `SUBMISSIONS` set to `on`, people create an account under `/account` to send in widgets, either as a file or
+from their dashboard. The dashboard shows a code, its owner enters it on `/account`, and from then on the dashboard
+can send in widgets in their name. It cannot do anything else with the account.
+
+- There are no email addresses. A forgotten password takes the recovery code from when the account was created.
+- The password never leaves the browser. It is turned into a key there (PBKDF2, 600,000 rounds), and the database
+  only holds a salted hash of that key. Recovery codes and sessions are only stored as hashes too.
+- At most 100 widgets wait for you at a time, 10 per account, each up to 1.5 MB. An account can send in three per
+  minute and have 100 in total.
 
 ## Try it on your computer
 
@@ -60,7 +78,11 @@ bun test
 bun run check
 ```
 
-For the admin page and submissions, create a file `.dev.vars` with `ADMIN_TOKEN=test` and `SUBMISSIONS=on`.
+For the admin page and accounts, create a file `.dev.vars` with `ADMIN_TOKEN=test` and `SUBMISSIONS=on`.
+
+The pages are in `public`. They share their looks and the drawing code with the dashboard: `build.ts` copies what
+they need from `web/assets` to `public/assets` whenever Wrangler starts. After a change to the styles of widgets in
+Rust, `UPDATE_LOOKS=1 cargo test -p hrm-protocol` updates the examples that `public/js/look.js` is tested against.
 
 ## Without a server
 
@@ -75,6 +97,7 @@ A gallery is just files at an address:
   "name": "My widgets",
   "description": "",
   "submissions": false,
+  "accounts": false,
   "widgets": [
     { "id": "boss-bar", "name": "Boss bar", "author": "", "description": "", "tags": ["game"], "code": false }
   ]

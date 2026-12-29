@@ -19,7 +19,8 @@ device ──/ws/device──▶ ws.rs ──▶ hub.rs ──▶ dashboard, wid
   (`Preset::layout`), so the two renderers only ever draw layouts: `widget-view.js`, `drawers.js`,
   `paint.js` and `motion.js` in browsers, and `render.rs`, `paint.rs` and `motion.rs` on keys.
 - **The gallery** is `online.rs` with `online.js` and `gallery.js`. [service](../service/README.md) has the official
-  gallery and the list of known ones, [gallery-srv](../gallery-srv/README.md) is a server for more of them.
+  gallery and the list of known ones, [gallery-srv](../gallery-srv/README.md) is a server for more of them, with
+  a website that borrows its looks and drawing code from `web`. `look.js` there is a twin of `Preset::layout`.
 - **The visual editor** is `canvas-editor.js`. `elements.js` lists what can be added and
   `element-panel.js` has its settings, made of the fields in `controls.js`.
 - **`web`** is plain JavaScript modules without a build step. Release builds embed it in the server.

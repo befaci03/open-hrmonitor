@@ -4,6 +4,7 @@
 //! each of them. That can be our own server for galleries or any place that hosts files. A list in our
 //! repository says which galleries are known to be good or bad, unless the owner prefers another one.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -164,6 +165,9 @@ struct Catalog {
     /// Whether people can send in widgets.
     #[serde(default)]
     submissions: bool,
+    /// Whether they need an account for that.
+    #[serde(default)]
+    accounts: bool,
     widgets: Vec<Entry>,
 }
 
@@ -349,6 +353,9 @@ struct SourceView {
     name: Option<String>,
     description: Option<String>,
     submissions: bool,
+    accounts: bool,
+    /// Name of the owner there, once they signed in.
+    account: Option<String>,
     widgets: usize,
     trust: Option<Known>,
     synced_at: Option<i64>,
@@ -373,8 +380,14 @@ fn overview(db: &Connection) -> rusqlite::Result<Overview> {
     let read = |row: &Row| Ok((row.get(0)?, row.get(1)?));
     let (known_synced_at, known_error) =
         db.query_row("SELECT synced_at, error FROM online WHERE id = 1", [], read).optional()?.unwrap_or_default();
-    let view = |source: Source| SourceView {
+    let mut accounts: HashMap<i64, String> = db
+        .prepare_cached("SELECT gallery_id, name FROM gallery_accounts")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut view = |source: Source| SourceView {
         id: source.id,
+        account: accounts.remove(&source.id),
+        accounts: source.catalog.as_ref().is_some_and(|catalog| catalog.accounts),
         trust: trust_in(&known, &source.url),
         name: source.catalog.as_ref().map(|catalog| catalog.name.clone()),
         description: source.catalog.as_ref().map(|catalog| catalog.description.clone()),
@@ -384,7 +397,7 @@ fn overview(db: &Connection) -> rusqlite::Result<Overview> {
         synced_at: source.synced_at,
         error: source.error,
     };
-    let sources: Vec<_> = sources(db)?.into_iter().map(view).collect();
+    let sources: Vec<_> = sources(db)?.into_iter().map(&mut view).collect();
     let is_new = |one: &&Known| {
         one.trust_level <= TrustLevel::Medium
             && !sources.iter().any(|source| source.url == one.url.trim_end_matches('/'))
@@ -495,6 +508,7 @@ pub async fn add_source(
 }
 
 pub async fn remove_source(State(state): State<AppState>, _: Session, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    leave(&state, id).await?;
     match state.db.call(move |db| db.execute("DELETE FROM galleries WHERE id = ?1", [id])).await? {
         0 => Err(ApiError::not_found("gallery")),
         _ => {
@@ -565,6 +579,41 @@ pub async fn widget(
     Ok(([("Content-Type", "application/json")], bytes).into_response())
 }
 
+/// Why a gallery did not do what it was asked for.
+struct Refusal {
+    /// Nothing when it could not be reached.
+    status: Option<StatusCode>,
+    reason: String,
+}
+
+impl From<Refusal> for ApiError {
+    fn from(refusal: Refusal) -> Self {
+        // Not the status of the gallery: a 401 would look as if the owner was signed out of the dashboard.
+        let status = refusal.status.map_or(StatusCode::BAD_GATEWAY, |_| StatusCode::BAD_REQUEST);
+        Self::new(status, refusal.reason)
+    }
+}
+
+/// Talk to a gallery and get its short answer.
+async fn ask(request: reqwest::RequestBuilder) -> Result<(StatusCode, Vec<u8>), Refusal> {
+    let unreachable = |reason| Refusal { status: None, reason };
+    let response = request.send().await.map_err(|error| unreachable(explain(&error)))?;
+    let status = response.status();
+    let answer = read(response, 4096).await;
+    if status.is_success() {
+        return Ok((status, answer.map_err(unreachable)?));
+    }
+    #[derive(Deserialize)]
+    struct Problem {
+        error: String,
+    }
+    let problem = serde_json::from_slice::<Problem>(&answer.unwrap_or_default()).ok();
+    let mut reason =
+        problem.map_or_else(|| format!("The gallery refused it ({}).", status.as_u16()), |problem| problem.error);
+    shorten(&mut reason, 200);
+    Err(Refusal { status: Some(status), reason })
+}
+
 /// Hand in a widget. The gallery decides what happens with it.
 pub async fn submit(
     State(state): State<AppState>,
@@ -573,22 +622,110 @@ pub async fn submit(
     body: Bytes,
 ) -> ApiResult<StatusCode> {
     let url = source_url(&state, source).await?;
-    let request = state.online.web.post(format!("{url}/widgets")).header("Content-Type", "application/json");
-    let response =
-        request.body(body).send().await.map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, explain(&error)))?;
-    if response.status().is_success() {
-        return Ok(StatusCode::NO_CONTENT);
+    let mut request = state.online.web.post(format!("{url}/widgets")).header("Content-Type", "application/json");
+    let token = state.db.call(move |db| token_for(db, source)).await?;
+    if let Some(token) = &token {
+        request = request.bearer_auth(token);
     }
-    let status = response.status().as_u16();
+    match ask(request.body(body)).await {
+        Ok(_) => Ok(StatusCode::NO_CONTENT),
+        Err(refusal) if token.is_some() && refusal.status == Some(StatusCode::UNAUTHORIZED) => {
+            forget(&state, source).await?;
+            Err(ApiError::bad_request("The gallery has signed you out. Sign in there again."))
+        }
+        Err(refusal) => Err(refusal.into()),
+    }
+}
+
+// Accounts on galleries. The gallery gives us a code, the owner confirms it on its website, and we get a token.
+// That way, nobody has to type the password of a gallery in here.
+
+fn token_for(db: &Connection, gallery: i64) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT token FROM gallery_accounts WHERE gallery_id = ?1", [gallery], |row| row.get(0)).optional()
+}
+
+async fn forget(state: &AppState, gallery: i64) -> ApiResult<()> {
+    state.db.call(move |db| db.execute("DELETE FROM gallery_accounts WHERE gallery_id = ?1", [gallery])).await?;
+    state.hub.send(Event::OnlineChanged);
+    Ok(())
+}
+
+/// Sign out of a gallery. It hears about that if it can be reached, but nobody waits for it.
+async fn leave(state: &AppState, gallery: i64) -> ApiResult<()> {
+    let Some(token) = state.db.call(move |db| token_for(db, gallery)).await? else { return Ok(()) };
+    if let Ok(url) = source_url(state, gallery).await {
+        tokio::spawn(ask(state.online.web.delete(format!("{url}/api/session")).bearer_auth(token)));
+    }
+    forget(state, gallery).await
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Connecting {
+    /// What the owner enters on the website of the gallery.
+    code: String,
+    /// What we ask for the token with.
+    secret: String,
+    /// Where to enter the code.
+    #[serde(default)]
+    url: String,
+}
+
+pub async fn connect(State(state): State<AppState>, _: Session, Path(id): Path<i64>) -> ApiResult<Json<Connecting>> {
+    let url = source_url(&state, id).await?;
+    let (_, answer) = ask(state.online.web.post(format!("{url}/api/connect"))).await?;
+    let mut connecting: Connecting = serde_json::from_slice(&answer).map_err(|_| no_accounts())?;
+    shorten(&mut connecting.code, 20);
+    connecting.url = format!("{url}/account#connect");
+    Ok(Json(connecting))
+}
+
+fn no_accounts() -> ApiError {
+    ApiError::new(StatusCode::BAD_GATEWAY, "This gallery has no accounts that work with this dashboard.")
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Secret {
+    secret: String,
+}
+
+#[derive(Serialize)]
+pub struct Finished {
+    /// Nothing as long as the owner has not confirmed the code.
+    account: Option<String>,
+}
+
+pub async fn finish(
+    State(state): State<AppState>,
+    _: Session,
+    Path(id): Path<i64>,
+    Json(body): Json<Secret>,
+) -> ApiResult<Json<Finished>> {
     #[derive(Deserialize)]
-    struct Refusal {
-        error: String,
+    struct Account {
+        name: String,
+        token: String,
     }
-    let answer = read(response, 4096).await.unwrap_or_default();
-    let reason = serde_json::from_slice::<Refusal>(&answer).ok();
-    let mut reason = reason.map_or_else(|| format!("The gallery refused it ({status})."), |refusal| refusal.error);
-    shorten(&mut reason, 200);
-    Err(ApiError::bad_request(reason))
+    let url = source_url(&state, id).await?;
+    let request = state.online.web.post(format!("{url}/api/connect/finish")).header("Content-Type", "application/json");
+    let (status, answer) = ask(request.body(serde_json::to_vec(&body).map_err(ApiError::internal)?)).await?;
+    if status == StatusCode::ACCEPTED {
+        return Ok(Json(Finished { account: None }));
+    }
+    let Account { mut name, token } = serde_json::from_slice(&answer).map_err(|_| no_accounts())?;
+    shorten(&mut name, 40);
+    if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(no_accounts());
+    }
+    let account = Some(name.clone());
+    let save = "INSERT OR REPLACE INTO gallery_accounts (gallery_id, name, token) VALUES (?1, ?2, ?3)";
+    state.db.call(move |db| db.execute(save, params![id, name, token])).await?;
+    state.hub.send(Event::OnlineChanged);
+    Ok(Json(Finished { account }))
+}
+
+pub async fn sign_out(State(state): State<AppState>, _: Session, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    leave(&state, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

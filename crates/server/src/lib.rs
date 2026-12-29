@@ -154,6 +154,7 @@ pub fn router(state: AppState) -> Router {
         .route("/online/check", post(online::check_source))
         .route("/online/sources", post(online::add_source))
         .route("/online/sources/{id}", delete(online::remove_source))
+        .route("/online/sources/{id}/account", post(online::connect).put(online::finish).delete(online::sign_out))
         .route("/gallery", get(online::widgets))
         .route("/gallery/{source}/{id}", get(online::widget))
         .route("/gallery/{source}", post(online::submit).layer(DefaultBodyLimit::max(4 * 1024 * 1024)))

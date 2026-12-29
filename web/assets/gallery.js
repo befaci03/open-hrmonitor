@@ -2,19 +2,9 @@
 import { api } from "./api.js";
 import { debounce, field, guarded, h, select, toast } from "./dom.js";
 import { t } from "./i18n.js";
-import { trustMark } from "./online.js";
+import { connectAccount, trustMark } from "./online.js";
+import { showOffer } from "./sample.js";
 import { addWidget, packWidget } from "./widget-file.js";
-import { feedSample } from "./widgets.js";
-import { WidgetView } from "./widget-view.js";
-
-/** Put the pictures of a widget into it, and leave out those from elsewhere: loading them would tell someone. */
-function withPictures(resolved, pictures = {}) {
-  const own = (url) => (String(pictures[url] ?? "").startsWith("data:image/") ? pictures[url] : "");
-  const copy = structuredClone(resolved);
-  copy.layout.background.url = own(copy.layout.background.url);
-  for (const element of copy.layout.elements) element.url = own(element.url);
-  return copy;
-}
 
 export function galleryPage(main, context, signal) {
   const views = new Map();
@@ -38,12 +28,7 @@ export function galleryPage(main, context, signal) {
       if (config.mode === "code") return say(t("Runs code of its own, so there is no preview."));
       const resolved = await api.post("/widgets/preview", config);
       if (signal.aborted || !stage.isConnected) return undefined;
-      const view = new WidgetView(stage);
-      views.set(stage, view);
-      view.setWidget({ ...withPictures(resolved, pictures), animate: false, stale_after_s: 86_400, sounds: [] });
-      // Some only show up when it gets exciting.
-      const isPicky = resolved.layout.elements.some(({ condition }) => condition.kind !== "always");
-      feedSample(view, isPicky ? Math.round(context.settings.zones.max_hr * 0.88) : 128, context.settings.zones);
+      views.set(stage, showOffer(stage, resolved, pictures));
     } catch (error) {
       say(t(error.message));
     }
@@ -132,6 +117,17 @@ export async function shareWidget(name, config) {
   const to = select(galleries.map(({ id, name }) => [id, name]), galleries[0].id);
   const title = h("input", { value: name, required: true, maxLength: 64 });
   const author = h("input", { maxLength: 40, autocomplete: "nickname" });
+  const authorField = field(t("Your name (optional)"), author, t("Shown next to the widget. A nickname is fine."));
+  const account = h("p", { class: "hint" });
+  const chosen = () => galleries.find(({ id }) => id === Number(to.value));
+  const showAccount = () => {
+    const { accounts, account: name } = chosen();
+    authorField.hidden = accounts;
+    account.hidden = !accounts;
+    account.textContent = name ? t`Shared as ${name}.` : t("This gallery wants to know who you are. You can sign in there in the next step.");
+  };
+  to.addEventListener("change", showAccount);
+  showAccount();
   const about = h("textarea", { rows: 3, maxLength: 300 });
   const tags = h("input", { maxLength: 120 });
   const dialog = h(
@@ -141,6 +137,12 @@ export async function shareWidget(name, config) {
       "form",
       { onsubmit: guarded(async (event) => {
         event.preventDefault();
+        const gallery = chosen();
+        if (gallery.accounts && !gallery.account) {
+          gallery.account = await connectAccount(gallery);
+          showAccount();
+          if (!gallery.account) return;
+        }
         const words = tags.value.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean).slice(0, 6);
         await api.post(`/gallery/${to.value}`, { ...file, name: title.value.trim(), author: author.value.trim(), description: about.value.trim(), tags: words });
         dialog.close();
@@ -149,8 +151,9 @@ export async function shareWidget(name, config) {
       h("h2", {}, t("Share this widget")),
       h("p", {}, t("Everyone will be able to see and use it, with its texts, pictures, sounds and code. Your heart rate and your links are not part of it.")),
       field(t("Gallery"), to),
+      account,
       field(t("Name"), title),
-      field(t("Your name (optional)"), author, t("Shown next to the widget. A nickname is fine.")),
+      authorField,
       field(t("Description"), about),
       field(t("Tags"), tags, t("Separated by commas, such as calm, horror, minimal.")),
       h(

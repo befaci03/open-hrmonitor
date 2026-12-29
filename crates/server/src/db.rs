@@ -16,7 +16,7 @@ use crate::obs::Obs;
 use crate::rules::Rule;
 
 /// Goes up with every change to the tables. Older servers refuse newer databases.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS settings (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -105,7 +105,13 @@ CREATE TABLE IF NOT EXISTS other_list (
     id  INTEGER PRIMARY KEY CHECK (id = 1),
     url TEXT NOT NULL
 ) STRICT;
-PRAGMA user_version = 5;
+-- Accounts of the owner on galleries. A token can send in widgets, and nothing else.
+CREATE TABLE IF NOT EXISTS gallery_accounts (
+    gallery_id INTEGER PRIMARY KEY REFERENCES galleries (id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    token      TEXT NOT NULL
+) STRICT;
+PRAGMA user_version = 6;
 ";
 
 #[derive(Clone)]

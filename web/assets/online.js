@@ -74,6 +74,51 @@ async function changeList(current) {
   return state;
 }
 
+/**
+ * Connect an account on a gallery. Its owner confirms a code on the website of the gallery, so no password is
+ * typed in here. Resolves to the name of the account, or nothing.
+ */
+export async function connectAccount({ id, name }) {
+  const path = `/online/sources/${id}/account`;
+  const { code, secret, url } = await api.post(path);
+  return new Promise((resolve) => {
+    let account;
+    let timer;
+    const problem = h("p", { class: "problem", role: "alert" });
+    const dialog = h(
+      "dialog",
+      { class: "dialog", onclose: () => { clearTimeout(timer); dialog.remove(); resolve(account); } },
+      h(
+        "form",
+        { method: "dialog" },
+        h("h2", {}, t`Sign in to ${name}`),
+        h("p", {}, t("Open the website of the gallery, sign in or create an account there, and enter this code:")),
+        h("p", { class: "connect-code" }, code),
+        h("a", { class: "button button-primary", href: url, target: "_blank", rel: "noreferrer" }, t("Open the website")),
+        h("p", { class: "hint", role: "status" }, t("This window closes by itself once you are done. The code works for ten minutes.")),
+        problem,
+        h("div", { class: "row row-end" }, h("button", { class: "button" }, t("Cancel"))),
+      ),
+    );
+    const ask = async () => {
+      try {
+        ({ account } = await api.put(path, { secret }));
+        if (account) {
+          toast(t`Signed in as ${account}.`);
+          dialog.close();
+        }
+      } catch (error) {
+        problem.textContent = error.message;
+        return;
+      }
+      if (dialog.open) timer = setTimeout(ask, 3000);
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+    timer = setTimeout(ask, 3000);
+  });
+}
+
 /** Without automatic sync, a week is recent enough. */
 const isFresh = (syncedAt, hours) => Date.now() - syncedAt < (hours ? hours * 2 : 168) * 3_600_000;
 
@@ -131,12 +176,22 @@ export function onlineSection(context, signal) {
           h("p", { class: "hint" }, plural(source.widgets, "{0} widget", "{0} widgets")),
           trustMark(source.trust, state.other_list),
           freshness(source.synced_at, source.error, hours),
+          source.account && h("p", { class: "hint" }, t`Signed in as ${source.account}`),
         );
-        item.append(h("button", { type: "button", class: "button button-small button-quiet", onclick: guarded(async () => {
-          await api.delete(`/online/sources/${source.id}`);
-          toast(t("Gallery removed. Widgets that you added stay."));
+        const action = (label, look, run) => h("button", { type: "button", class: `button button-small ${look}`, onclick: guarded(async () => {
+          await run();
           await load();
-        }) }, t("Remove")));
+        }) }, label);
+        item.append(h(
+          "div",
+          { class: "source-actions" },
+          source.accounts && !source.account && action(t("Sign in"), "", () => connectAccount(source)),
+          source.account && action(t("Sign out"), "button-quiet", () => api.delete(`/online/sources/${source.id}/account`)),
+          action(t("Remove"), "button-quiet", async () => {
+            await api.delete(`/online/sources/${source.id}`);
+            toast(t("Gallery removed. Widgets that you added stay."));
+          }),
+        ));
         return item;
       }),
       ...state.suggestions.map((known) => {

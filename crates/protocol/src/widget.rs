@@ -992,6 +992,8 @@ impl Preset {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     const STYLES: [PresetStyle; 14] = [
@@ -1028,6 +1030,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Galleries draw previews without this crate, so they have a twin of it in `gallery-srv/public/js/look.js`.
+    /// After a change here, run this test with `UPDATE_LOOKS=1` and bring the twin in step.
+    #[test]
+    fn the_examples_for_galleries_are_up_to_date() {
+        let mut configs: Vec<_> = STYLES.iter().map(|style| json!({ "preset": { "style": style } })).collect();
+        configs.extend([
+            json!({ "preset": { "width": 1000, "height": 200, "outline": 10, "label": "", "zone_colors": true } }),
+            json!({ "preset": { "style": "lamps", "height": 333, "background_color": "#123456", "background_opacity": 70 } }),
+            json!({ "preset": { "heart_animations": [{ "effect": "spin", "stages": [{ "from": 90, "duration_ms": 500 }] }] } }),
+            json!({ "mode": "custom", "animate": false }),
+            json!({ "mode": "custom", "layout": { "width": 300, "background": { "kind": "linear" }, "elements": [
+                {},
+                { "kind": "ring", "gradient": { "kind": "radial" }, "condition": { "kind": "zone", "from": 3 } },
+                { "animations": [{ "effect": "custom", "frames": [{ "at": 50, "scale": 120 }] }] },
+            ] } }),
+        ]);
+        let examples = configs.into_iter().map(|config| {
+            let parsed: WidgetConfig = serde_json::from_value(config.clone()).unwrap();
+            parsed.validate().unwrap();
+            json!({ "config": config, "resolved": parsed.resolve(Zones::default()) })
+        });
+        let wanted = format!("[\n{}\n]\n", examples.map(|one| one.to_string()).collect::<Vec<_>>().join(",\n"));
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../gallery-srv/test/looks.json");
+        if std::env::var_os("UPDATE_LOOKS").is_some() {
+            std::fs::write(path, &wanted).unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(path).unwrap_or_default() == wanted,
+            "gallery-srv/test/looks.json is out of date"
+        );
     }
 
     #[test]

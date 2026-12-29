@@ -1,6 +1,8 @@
 //! Runs the real server on a random port and talks to it like browsers and watches do.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -1209,7 +1211,7 @@ async fn sessions_can_be_found_looked_at_and_deleted() {
 // Galleries
 
 fn catalog(name: &str, widgets: &Value) -> Value {
-    json!({ "format": "open-hrmonitor-gallery", "name": name, "submissions": true, "widgets": widgets })
+    json!({ "format": "open-hrmonitor-gallery", "name": name, "submissions": true, "accounts": true, "widgets": widgets })
 }
 
 /// A website with galleries at `/good`, `/bad` and `/evil`, and the list that says so.
@@ -1218,6 +1220,7 @@ async fn galleries() -> (String, mpsc::UnboundedReceiver<Value>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let base = address.clone();
+    let confirmed = Arc::new(AtomicBool::new(false));
     let app = axum::Router::new().fallback(async move |request: Request<Body>| {
         let (parts, body) = request.into_parts();
         let widget = json!({ "format": "open-hrmonitor-widget", "version": 1, "name": "Glow", "config": {} });
@@ -1236,6 +1239,22 @@ async fn galleries() -> (String, mpsc::UnboundedReceiver<Value>) {
             }
             "/good/widgets/glow.json" => widget.to_string(),
             "/good/widgets/broken.json" => "<html>".into(),
+            "/good/api/connect" => json!({ "code": "ABCD-2345", "secret": "s3cret" }).to_string(),
+            "/good/api/connect/finish" => {
+                let body = axum::body::to_bytes(body, 10_000).await.unwrap();
+                assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({ "secret": "s3cret" }));
+                if !confirmed.swap(true, Ordering::Relaxed) {
+                    return (StatusCode::ACCEPTED, "{}".to_string());
+                }
+                json!({ "name": "yuki", "token": "t0ken" }).to_string()
+            }
+            "/good/api/session" => {
+                sender.send(json!([parts.method.as_str(), parts.headers["authorization"].to_str().unwrap()])).unwrap();
+                "{}".into()
+            }
+            "/good/widgets" if parts.headers.get("authorization").is_none_or(|token| token != "Bearer t0ken") => {
+                return (StatusCode::UNAUTHORIZED, json!({ "error": "Sign in first." }).to_string());
+            }
             "/good/widgets" => {
                 let body = axum::body::to_bytes(body, 10_000).await.unwrap();
                 sender.send(serde_json::from_slice(&body).unwrap()).unwrap();
@@ -1294,12 +1313,29 @@ async fn widgets_come_from_galleries_that_the_owner_added() {
         assert_eq!(response.status(), status, "{path}");
     }
 
-    let sent = server.call(Method::POST, &format!("/api/gallery/{id}"), json!({ "name": "Mine" })).await;
-    assert_eq!(sent.status(), StatusCode::NO_CONTENT);
+    // Sending something in takes an account, which the owner connects with a code.
+    assert_eq!((&added["sources"][0]["accounts"], &added["sources"][0]["account"]), (&json!(true), &Value::Null));
+    let send = async || server.call(Method::POST, &format!("/api/gallery/{id}"), json!({ "name": "Mine" })).await;
+    assert_eq!(send().await.status(), StatusCode::BAD_REQUEST, "a 401 would sign out the dashboard");
+    let account = format!("/api/online/sources/{id}/account");
+    let connecting: Value = server.call(Method::POST, &account, Value::Null).await.json().await.unwrap();
+    assert_eq!(
+        (&connecting["code"], &connecting["url"]),
+        (&json!("ABCD-2345"), &json!(format!("{web}/good/account#connect")))
+    );
+    for wanted in [Value::Null, json!("yuki")] {
+        let answer = server.call(Method::PUT, &account, json!({ "secret": connecting["secret"] })).await;
+        assert_eq!(answer.json::<Value>().await.unwrap()["account"], wanted);
+    }
+    let overview = server.get("/api/online").await;
+    assert_eq!(overview["sources"][0]["account"], "yuki");
+    assert!(!overview.to_string().contains("t0ken"), "the token stays on the server");
+    assert_eq!(send().await.status(), StatusCode::NO_CONTENT);
     assert_eq!(soon(&mut submitted).await["name"], "Mine");
 
     let removed = server.call(Method::DELETE, &format!("/api/online/sources/{id}"), Value::Null).await;
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(soon(&mut submitted).await, json!(["DELETE", "Bearer t0ken"]), "the gallery ends the session");
     assert_eq!(server.get("/api/gallery").await, json!([]));
 }
 

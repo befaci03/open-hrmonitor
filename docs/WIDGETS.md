@@ -323,7 +323,8 @@ pictures and sounds, but never the links, so you can share the file or **Import*
 **Gallery** has widgets that other people made. Choose where they come from under
 [Settings, Online](DASHBOARD.md#online), starting with the official gallery. **Add to my widgets** makes a copy that
 you can change however you like. **Share in a gallery**, on the page of a widget, sends yours to a gallery that
-takes them. Only the design and its files are sent. You can also [run your own](../gallery-srv/README.md).
+takes them. Some galleries, such as the official one, want you to sign in for that: the dashboard shows a code that
+you enter on the website of the gallery. Only the design and its files are sent. You can also [run your own](../gallery-srv/README.md).
 
 Widgets with code see your heart rate and can send it elsewhere, so only import those from people you
 trust. You are asked before that happens.

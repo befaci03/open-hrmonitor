@@ -729,6 +729,14 @@ input[type="color"] {
   line-height: 1;
 }
 
+.connect-code {
+  font-size: 40px;
+  font-weight: 800;
+  font-stretch: 85%;
+  text-align: center;
+  user-select: all;
+}
+
 .pair-time {
   color: var(--ink-soft);
 }

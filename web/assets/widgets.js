@@ -8,7 +8,8 @@ import { backgroundFields, gradientFields } from "./paint-fields.js";
 import { pictureFields } from "./pictures.js";
 import { soundFields } from "./sound-fields.js";
 import { SoundBoard } from "./sounds.js";
-import { WidgetView, zoneOf } from "./widget-view.js";
+import { feedSample, sampleReading } from "./sample.js";
+import { WidgetView } from "./widget-view.js";
 import { exportWidget, importWidget } from "./widget-file.js";
 import { galleryPage, shareWidget } from "./gallery.js";
 
@@ -124,20 +125,6 @@ function copyButton(text) {
       toast(t("Link copied."));
     }),
   }, t("Copy link"));
-}
-
-/** Made-up readings around a chosen heart rate, so previews look alive without a watch. */
-function sampleReading(bpm, zones) {
-  return { bpm, percent: Math.round((bpm / zones.max_hr) * 100), zone: zoneOf(bpm, zones), alert: null, age_ms: 0, hrv: 42, battery: 80, min: Math.max(25, bpm - 41), avg: Math.max(25, bpm - 14), max: bpm + 23 };
-}
-
-export function feedSample(view, bpm, zones) {
-  view.setRecent(Array.from({ length: 120 }, (_, index) => {
-    const age = 119 - index;
-    const wobble = Math.sin(age / 6) * 9 + Math.sin(age / 2.3) * 3;
-    return { age_ms: age * 1000, bpm: Math.round(bpm + wobble) };
-  }));
-  view.setReading(sampleReading(bpm, zones));
 }
 
 function editor(main, context, widget, signal) {

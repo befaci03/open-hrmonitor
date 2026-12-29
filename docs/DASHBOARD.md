@@ -119,6 +119,9 @@ decides all of the above, and galleries that we block may be allowed, so only do
 you know well. The dashboard keeps reminding you of it, and warns you before every gallery you add.
 **Use our list again** goes back.
 
+Galleries with accounts also have **Sign in**, which you only need to share widgets there. It shows a code that you enter
+on the website of the gallery, so you never type its password into the dashboard.
+
 ### Account
 
 Changing your password signs out all other browsers. **Sign out other browsers** does the same without

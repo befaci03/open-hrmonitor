@@ -3,18 +3,22 @@
   "name": "open-hrmonitor-gallery",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  "build": { "command": "bun build.ts" },
+  // The pages. Everything else goes to src/index.ts.
+  "assets": { "directory": "public" },
   "vars": {
     "GALLERY_NAME": "My widget gallery",
     "GALLERY_DESCRIPTION": "",
-    // "on" lets everyone send in widgets. They show up after you approved them on /admin.
+    // "on" lets everyone make an account and send in widgets. They show up after you approved them on /admin.
     "SUBMISSIONS": "off"
   },
   // Put the ID of your database here. The binding has to stay "DB".
   "d1_databases": [
     { "binding": "DB", "database_name": "gallery", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
+  // Per person: widgets and new accounts, then attempts to sign in.
   "ratelimits": [
     { "name": "SUBMIT_LIMIT", "namespace_id": "7373", "simple": { "limit": 3, "period": 60 } },
-    { "name": "ADMIN_LIMIT", "namespace_id": "7374", "simple": { "limit": 30, "period": 60 } }
+    { "name": "LOGIN_LIMIT", "namespace_id": "7374", "simple": { "limit": 10, "period": 60 } }
   ]
 }
